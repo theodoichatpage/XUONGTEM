@@ -1,3 +1,5 @@
+import { checkText } from './ocr.js';
+
 const $ = id => document.getElementById(id);
 const fileInput = $('file');
 const status = $('status');
@@ -43,6 +45,8 @@ function showPhase(index, description) {
 }
 
 function resetView() {
+  $('text-audit').hidden = true;
+  $('text-audit-lines').replaceChildren();
   $('steps').hidden = true;
   $('draft').hidden = true;
   updateSteps(-1);
@@ -237,7 +241,7 @@ function finish(current, message, completed = false) {
     for (const step of steps) step.removeAttribute('aria-current');
   }
   if (current.best) {
-    download.textContent = completed ? 'Tải SVG' : 'Tải bản tạm';
+    download.textContent = completed ? (current.textNeedsReview ? 'Tải SVG cần kiểm tra' : 'Tải SVG') : 'Tải bản tạm';
     download.href = current.best.url;
     download.download = current.name;
     download.hidden = false;
@@ -245,10 +249,54 @@ function finish(current, message, completed = false) {
   status.textContent = message;
 }
 
-function complete(current) {
-  finish(current, current.best
-    ? `Đã chọn bản sát nhất trong ${current.checked} bản SVG đã kiểm tra · ${current.tiles} vùng ảnh.${current.cells ? ` Đã đối chiếu ${current.cells} ô.` : ''}`
-    : 'Không có bản SVG hiển thị được để so sánh.', Boolean(current.best));
+function showTextAudit(rows) {
+  $('text-audit').hidden = false;
+  const list = $('text-audit-lines');
+  list.replaceChildren();
+  if (!rows) {
+    $('text-audit-summary').textContent = 'Chưa chạy được OCR. Hãy kiểm tra chữ trực tiếp trong Preview nếu ảnh có chữ.';
+    return;
+  }
+  const count = rows.filter(row => row.matched).length;
+  $('text-audit-summary').textContent = rows.length
+    ? `OCR đọc trùng ${count}/${rows.length} dòng đã nhận diện.`
+    : 'OCR chưa nhận diện được dòng chữ nào đủ rõ để đối chiếu.';
+  for (const row of rows) {
+    const item = document.createElement('li');
+    item.textContent = row.matched
+      ? `Khớp · ${row.original}`
+      : `Cần kiểm tra · Gốc: ${row.original} · SVG: ${row.result || 'chưa đọc được'}`;
+    list.appendChild(item);
+  }
+}
+
+async function complete(current) {
+  if (!current.best) {
+    finish(current, 'Không có bản SVG hiển thị được để so sánh.');
+    return;
+  }
+  showPhase(2, 'Đang đọc và đối chiếu chữ tiếng Việt…');
+  let timer;
+  let expired = false;
+  const active = () => run === current && !current.stopped && !expired;
+  let rows = null;
+  try {
+    rows = await Promise.race([
+      checkText(current.originalUrl, current.best.url, current.width, current.height, active),
+      new Promise(resolve => {
+        timer = setTimeout(() => { expired = true; resolve(null); }, 40000);
+      }),
+    ]);
+  } catch {
+    // A failed OCR check does not discard the pixel-matched vector.
+  } finally {
+    clearTimeout(timer);
+  }
+  if (run !== current || current.stopped) return;
+  showTextAudit(rows);
+  current.textNeedsReview = Boolean(rows?.some(row => !row.matched));
+  const cells = current.cells ? ` Đã đối chiếu ${current.cells} ô.` : '';
+  finish(current, `Đã chọn bản sát nhất trong ${current.checked} bản SVG đã kiểm tra · ${current.tiles} vùng ảnh.${cells}`, true);
 }
 
 async function checkCandidate(current, svg, maximumGlobal) {
@@ -290,7 +338,7 @@ function monitor(current) {
               errors: current.best.score.errors, weights: current.detail.weights,
             });
           } else {
-            complete(current);
+            await complete(current);
           }
           break;
         case 'refinement': {
@@ -300,7 +348,7 @@ function monitor(current) {
             if (run !== current || current.stopped) return;
             await checkCandidate(current, svg, maximumGlobal);
           }
-          if (run === current && !current.stopped) complete(current);
+          if (run === current && !current.stopped) await complete(current);
           break;
         }
         case 'error':

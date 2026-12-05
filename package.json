@@ -1,0 +1,12 @@
+{
+  "name": "xuong-tem",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build-ocr.cjs"
+  },
+  "dependencies": {
+    "tesseract.js": "7.0.0",
+    "tesseract.js-core": "7.0.0",
+    "@tesseract.js-data/vie": "1.0.0"
+  }
+}

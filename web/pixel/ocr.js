@@ -1,0 +1,131 @@
+const assets = '/pixel/ocr-assets';
+
+function asKey(text) {
+  return text.normalize('NFC').toLocaleUpperCase('vi')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+}
+
+function getImage(url) {
+  const image = new Image();
+  image.src = url;
+  return image.decode().then(() => image);
+}
+
+function renderArea(image, bounds, maxDimension, processing = {}) {
+  const { x, y, width, height } = bounds;
+  const pad = processing.pad ?? 0;
+  const scale = Math.min(4, maxDimension / Math.max(width, height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * scale)) + 2 * pad;
+  canvas.height = Math.max(1, Math.round(height * scale)) + 2 * pad;
+  const context = canvas.getContext('2d', { alpha: false });
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(image, x, y, width, height, pad, pad, canvas.width - 2 * pad, canvas.height - 2 * pad);
+  if (processing.gray) {
+    const raster = context.getImageData(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < raster.data.length; i += 4) {
+      const value = Math.round((54 * raster.data[i] + 183 * raster.data[i + 1] + 19 * raster.data[i + 2]) / 256);
+      raster.data[i] = raster.data[i + 1] = raster.data[i + 2] = value;
+    }
+    context.putImageData(raster, 0, 0);
+  }
+  return { canvas, scale, pad };
+}
+
+function readLines(tsv, bounds, scale, pad) {
+  if (!tsv) return [];
+  const groups = new Map();
+  for (const row of tsv.split('\n').slice(1)) {
+    const [level, page, block, paragraph, line, , x, y, width, height, confidence, ...fields] = row.split('\t');
+    const text = fields.join('\t').trim();
+    const conf = Number(confidence);
+    if (level !== '5' || !text || !Number.isFinite(conf) || conf < 0) continue;
+    const left = bounds.x + (Number(x) - pad) / scale;
+    const top = bounds.y + (Number(y) - pad) / scale;
+    const right = left + Number(width) / scale;
+    const bottom = top + Number(height) / scale;
+    const key = [page, block, paragraph, line].join('/');
+    const current = groups.get(key) ?? { words: [], confidence: 0, left, top, right, bottom };
+    current.words.push(text);
+    current.confidence += conf;
+    current.left = Math.min(current.left, left);
+    current.top = Math.min(current.top, top);
+    current.right = Math.max(current.right, right);
+    current.bottom = Math.max(current.bottom, bottom);
+    groups.set(key, current);
+  }
+  return Array.from(groups.values(), entry => ({
+    ...entry, text: entry.words.join(' '), confidence: entry.confidence / entry.words.length,
+  }));
+}
+
+function similarPosition(first, second) {
+  const width = Math.max(0, Math.min(first.right, second.right) - Math.max(first.left, second.left));
+  const height = Math.max(0, Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top));
+  const area = region => (region.right - region.left) * (region.bottom - region.top);
+  return width * height > 0.55 * Math.min(area(first), area(second));
+}
+
+async function locateLines(worker, image, width, height) {
+  const views = [
+    { psm: '6', gray: true, x: Math.round(width * 0.08), y: Math.round(height * 0.053),
+      width: Math.round(width * 0.86), height: Math.round(height * 0.065) },
+    { psm: '11', gray: true, x: Math.round(width * 0.07), y: Math.round(height * 0.855),
+      width: Math.round(width * 0.87), height: Math.round(height * 0.105) },
+    { psm: '11', x: 0, y: 0, width, height },
+  ];
+  const lines = [];
+  for (const view of views) {
+    if (view.width < 8 || view.height < 7) continue;
+    const rendered = renderArea(image, view, view.gray ? 1500 : 1400, { gray: view.gray, pad: view.gray ? 20 : 0 });
+    await worker.setParameters({ tessedit_pageseg_mode: view.psm });
+    const { data } = await worker.recognize(rendered.canvas, {}, { text: true, tsv: true });
+    for (const line of readLines(data.tsv, view, rendered.scale, rendered.pad)) {
+      if (line.confidence < 60 || asKey(line.text).length < 4 || !/[\p{L}\p{N}]{2}/u.test(line.text)) continue;
+      const existing = lines.findIndex(other => similarPosition(line, other));
+      if (existing === -1) lines.push(line);
+      else if (line.confidence > lines[existing].confidence) lines[existing] = line;
+    }
+  }
+  return lines.sort((a, b) => b.confidence - a.confidence).slice(0, 10).sort((a, b) => a.top - b.top);
+}
+
+export async function checkText(inputUrl, outputUrl, width, height, active) {
+  const [original, output, engine] = await Promise.all([
+    getImage(inputUrl), getImage(outputUrl), import(assets + '/tesseract.esm.min.js'),
+  ]);
+  if (!active()) return [];
+  const createWorker = engine.createWorker ?? engine.default?.createWorker;
+  const worker = await createWorker('vie', 1, {
+    workerPath: assets + '/worker.min.js',
+    corePath: assets,
+    langPath: assets,
+    workerBlobURL: false,
+  });
+  try {
+    const rows = await locateLines(worker, original, width, height);
+    await worker.setParameters({ tessedit_pageseg_mode: '7' });
+    const checked = [];
+    for (const row of rows) {
+      if (!active()) break;
+      const padding = Math.max(3, Math.round((row.bottom - row.top) * 0.28));
+      const x = Math.max(0, Math.floor(row.left) - padding);
+      const y = Math.max(0, Math.floor(row.top) - padding);
+      const bounds = { x, y, width: Math.min(width, Math.ceil(row.right) + padding) - x,
+        height: Math.min(height, Math.ceil(row.bottom) + padding) - y };
+      const processing = { gray: true, pad: 20 };
+      const base = await worker.recognize(renderArea(original, bounds, 1600, processing).canvas);
+      const baseReading = base.data.confidence >= row.confidence - 5 && asKey(base.data.text)
+        ? base.data.text.trim() : row.text;
+      const result = await worker.recognize(renderArea(output, bounds, 1600, processing).canvas);
+      const outputReading = result.data.text.trim();
+      checked.push({ original: baseReading, result: outputReading,
+        matched: result.data.confidence >= 55 && asKey(baseReading) === asKey(outputReading) });
+    }
+    return checked;
+  } finally {
+    await worker.terminate();
+  }
+}
