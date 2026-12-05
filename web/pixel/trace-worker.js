@@ -1,6 +1,8 @@
 /* global ImageTracer */
 importScripts('./imagetracer_v1.2.6.js');
 
+const standardPixelBudget = 460000;
+const finePreset = { colors: 64, tolerance: 0.18, omit: 5, width: 0.54, pixelBudget: 920000, rareColors: true };
 const underpaintPreset = { colors: 11, tolerance: 0.72, omit: 7, width: 0.68 };
 const presets = [
   { colors: 20, tolerance: 0.95, omit: 22, width: 0.52 },
@@ -58,11 +60,11 @@ function findTiles(image) {
   return tiles.length > 1 ? tiles : whole;
 }
 
-function makePatch(image, tile) {
+function makePatch(image, tile, pixelBudget) {
   const source = new OffscreenCanvas(tile.width, tile.height);
   const context = source.getContext('2d', { willReadFrequently: true });
   context.putImageData(image, -tile.x, -tile.y);
-  const factor = Math.min(1, Math.sqrt(460000 / (tile.width * tile.height)));
+  const factor = Math.min(1, Math.sqrt(pixelBudget / (tile.width * tile.height)));
   if (factor === 1) return context.getImageData(0, 0, tile.width, tile.height);
   const reduced = new OffscreenCanvas(Math.max(1, Math.round(tile.width * factor)),
     Math.max(1, Math.round(tile.height * factor)));
@@ -73,7 +75,7 @@ function makePatch(image, tile) {
 }
 
 // Weighted deterministic color seeds favor both common tones and distinct edges.
-function paletteFor(data, size) {
+function paletteFor(data, size, rareColors = false) {
   const bins = new Map();
   const stride = data.length > 360000 ? 8 : 4;
   let hasTransparency = false;
@@ -101,7 +103,7 @@ function paletteFor(data, size) {
     for (const channel of ['r', 'g', 'b', 'a']) {
       color[channel] = Math.round(color[channel] / color.count);
     }
-    color.weight = Math.sqrt(color.count);
+    color.weight = Math.pow(color.count, rareColors ? 0.32 : 0.5);
   }
   colors.sort((a, b) => b.count - a.count);
   const chosen = hasTransparency ? [{ r: 0, g: 0, b: 0, a: 0 }] : [];
@@ -158,9 +160,9 @@ function compactPaths(svg) {
   return result.join('');
 }
 
-function tracePatch(patch, { colors, tolerance, omit, width }) {
+function tracePatch(patch, { colors, tolerance, omit, width, rareColors }) {
   const svg = ImageTracer.imagedataToSVG(patch, {
-    pal: paletteFor(patch.data, colors),
+    pal: paletteFor(patch.data, colors, rareColors),
     colorquantcycles: 4,
     mincolorratio: 0,
     layering: 0,
@@ -183,14 +185,22 @@ self.onmessage = ({ data: { width, height, pixels } }) => {
   try {
     const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
     const tiles = findTiles(image);
-    const patches = tiles.map(tile => preparePatch(makePatch(image, tile)));
+    const choices = tiles.length === 1 ? [...presets, finePreset] : presets;
+    self.postMessage({ type: 'start', tiles: tiles.length, candidates: choices.length });
+
+    const patches = tiles.map(tile => preparePatch(makePatch(image, tile, standardPixelBudget)));
     // Coarse paint below the detail layer fills seams between adjacent colors.
-    self.postMessage({ type: 'start', tiles: tiles.length, candidates: presets.length });
     const underpaint = patches.map(patch => tracePatch(patch, underpaintPreset));
-    for (const [index, preset] of presets.entries()) {
+    for (const [index, preset] of choices.entries()) {
       const groups = tiles.map((tile, n) => {
-        const patch = patches[n];
-        return vectorGroup(tile, patch, underpaint[n] + tracePatch(patch, preset), n);
+        const standard = patches[n];
+        const needsMorePixels = preset.pixelBudget &&
+          (standard.width !== tile.width || standard.height !== tile.height);
+        const patch = needsMorePixels
+          ? preparePatch(makePatch(image, tile, preset.pixelBudget))
+          : standard;
+        const base = needsMorePixels ? tracePatch(patch, underpaintPreset) : underpaint[n];
+        return vectorGroup(tile, patch, base + tracePatch(patch, preset), n);
       });
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" overflow="hidden">\n`
         + groups.join('\n') + '\n</svg>\n';
