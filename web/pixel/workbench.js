@@ -28,6 +28,7 @@ function freeRun(current) {
   current.worker?.terminate();
   URL.revokeObjectURL(current.originalUrl);
   if (current.best) URL.revokeObjectURL(current.best.url);
+  if (current.gridDraftUrl) URL.revokeObjectURL(current.gridDraftUrl);
 }
 
 function updateSteps(active, completed = false) {
@@ -168,7 +169,7 @@ function compare(source, result, reference) {
   };
 }
 
-function showHeatmap(errors, width, height) {
+function showHeatmap(errors, width, height, step) {
   heatmap.width = width;
   heatmap.height = height;
   const context = heatmap.getContext('2d');
@@ -182,11 +183,38 @@ function showHeatmap(errors, width, height) {
     pixels.data[offset + 3] = Math.min(255, delta * 5);
   }
   context.putImageData(pixels, 0, 0);
+  if (step) {
+    context.beginPath();
+    for (let x = step; x < width; x += step) {
+      context.moveTo(x + 0.5, 0);
+      context.lineTo(x + 0.5, height);
+    }
+    for (let y = step; y < height; y += step) {
+      context.moveTo(0, y + 0.5);
+      context.lineTo(width, y + 0.5);
+    }
+    context.strokeStyle = 'rgba(23, 102, 79, .55)';
+    context.stroke();
+  }
+}
+
+function showGridDraft(current, svg) {
+  const previous = current.gridDraftUrl;
+  current.gridDraftUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  $('vector').src = current.gridDraftUrl;
+  $('vector').hidden = false;
+  $('placeholder').hidden = true;
+  $('draft').hidden = false;
+  if (previous) URL.revokeObjectURL(previous);
 }
 
 function showBest(current) {
   const { best, width, height } = current;
   $('vector').src = best.url;
+  if (current.gridDraftUrl) {
+    URL.revokeObjectURL(current.gridDraftUrl);
+    current.gridDraftUrl = null;
+  }
   $('vector').hidden = false;
   $('draft').hidden = false;
   $('placeholder').hidden = true;
@@ -198,7 +226,7 @@ function showBest(current) {
   $('detail-error').textContent = percent.format(best.score.detail);
   $('exact').textContent = percent.format(best.score.exact);
   $('metrics').hidden = false;
-  if (!$('difference').hidden) showHeatmap(best.score.errors, width, height);
+  if (!$('difference').hidden) showHeatmap(best.score.errors, width, height, current.gridStep);
 }
 
 async function evaluate(current, svg, maximumGlobal = Infinity) {
@@ -303,7 +331,8 @@ async function complete(current) {
   showTextAudit(rows);
   current.textNeedsReview = Boolean(rows?.some(row => !row.matched));
   const cells = current.cells ? ` Đã đối chiếu ${current.cells} ô.` : '';
-  finish(current, `Đã chọn bản sát nhất trong ${current.checked} bản SVG đã kiểm tra · ${current.tiles} vùng ảnh.${cells}`, true);
+  const grid = current.best.svg.includes('id="luoi-svg"') ? ' Bản được chọn dựng theo lưới.' : '';
+  finish(current, `Đã chọn bản sát nhất trong ${current.checked} bản SVG đã kiểm tra · ${current.tiles} vùng ảnh.${cells}${grid}`, true);
 }
 
 async function checkCandidate(current, svg, maximumGlobal) {
@@ -325,7 +354,12 @@ function monitor(current) {
         case 'start':
           current.count = data.candidates;
           current.tiles = data.tiles;
-          showPhase(1, `Đang dựng ${data.tiles} vùng ảnh…`);
+          current.gridStep = data.gridStep;
+          showPhase(1, data.gridStep ? 'Đang dựng các ô theo tọa độ ảnh gốc…' : `Đang dựng ${data.tiles} vùng ảnh…`);
+          break;
+        case 'grid-draft':
+          showGridDraft(current, data.svg);
+          showPhase(1, `Đã dựng ${data.completed}/${data.total} ô của bản tạm.`);
           break;
         case 'candidate': {
           const phase = data.index === current.count ? 2 : 1;
@@ -420,7 +454,7 @@ for (const button of views) {
     const { view } = button.dataset;
     selectView(view);
     if (view === 'difference' && run?.best) {
-      showHeatmap(run.best.score.errors, run.width, run.height);
+      showHeatmap(run.best.score.errors, run.width, run.height, run.gridStep);
     }
   });
 }

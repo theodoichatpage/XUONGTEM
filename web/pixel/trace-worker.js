@@ -219,8 +219,12 @@ function correctionLayer(image, { errors, weights }, area, options) {
   return paths ? `<g transform="translate(${x} ${y})">${paths}</g>` : '';
 }
 
+function gridStep(width, height) {
+  return Math.max(28, Math.ceil(Math.max(width, height) / 8));
+}
+
 function measureCells(width, height, errors, weights) {
-  const step = Math.max(28, Math.ceil(Math.max(width, height) / 8));
+  const step = gridStep(width, height);
   const cells = [];
   for (let y = 0; y < height; y += step) {
     for (let x = 0; x < width; x += step) {
@@ -273,6 +277,41 @@ function shadeCorrections(image, request) {
   return { svgs: variants, cells: count };
 }
 
+function svgDocument(width, height, body) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" overflow="hidden">\n${body}\n</svg>\n`;
+}
+
+function drawGridCandidate(image, step) {
+  const { width, height } = image;
+  const margin = Math.max(5, Math.round(step / 7));
+  const total = Math.ceil(width / step) * Math.ceil(height / step);
+  const fine = { colors: 44, tolerance: 0.21, omit: 5, width: 0.52, rareColors: true };
+  const cells = [];
+  const mesh = [];
+  for (let x = step; x < width; x += step) mesh.push(`M${x} 0V${height}`);
+  for (let y = step; y < height; y += step) mesh.push(`M0 ${y}H${width}`);
+  const grid = `<path d="${mesh.join('')}" fill="none" stroke="#17664f" stroke-opacity=".55" vector-effect="non-scaling-stroke"/>`;
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      const right = Math.min(width, x + step), bottom = Math.min(height, y + step);
+      const left = Math.max(0, x - margin), top = Math.max(0, y - margin);
+      const tile = { x: left, y: top, width: Math.min(width, right + margin) - left,
+        height: Math.min(height, bottom + margin) - top };
+      const patch = preparePatch(makePatch(image, tile, standardPixelBudget));
+      const paths = tracePatch(patch, underpaintPreset) + tracePatch(patch, fine);
+      const id = `o-luoi-${cells.length + 1}`;
+      // Trace the overlap before clipping each cell at its source coordinates.
+      cells.push(`<defs><clipPath id="${id}"><rect x="${x}" y="${y}" width="${right - x}" height="${bottom - y}"/></clipPath></defs>`
+        + `<g clip-path="url(#${id})"><g transform="translate(${left} ${top})">${paths}</g></g>`);
+    }
+    if (cells.length < total) {
+      self.postMessage({ type: 'grid-draft', completed: cells.length, total,
+        svg: svgDocument(width, height, cells.join('\n') + grid) });
+    }
+  }
+  return svgDocument(width, height, `<g id="luoi-svg">${cells.join('\n')}</g>`);
+}
+
 let refinementImage;
 
 self.onmessage = ({ data: request }) => {
@@ -293,13 +332,20 @@ self.onmessage = ({ data: request }) => {
     const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
     const tiles = findTiles(image);
     const choices = tiles.length === 1 ? [...presets, finePreset, shadePreset] : presets;
-    self.postMessage({ type: 'start', tiles: tiles.length, candidates: choices.length });
+    const useGrid = tiles.length === 1 && width * height <= 1800000 && Math.min(width, height) >= 56;
+    let candidateIndex = 0;
+    self.postMessage({ type: 'start', tiles: tiles.length, candidates: choices.length + Number(useGrid),
+      gridStep: useGrid ? gridStep(width, height) : 0 });
+    if (useGrid) {
+      const svg = drawGridCandidate(image, gridStep(width, height));
+      self.postMessage({ type: 'candidate', index: ++candidateIndex, svg });
+    }
 
     const patches = tiles.map(tile => preparePatch(makePatch(image, tile, standardPixelBudget)));
     // Coarse paint below the detail layer fills seams between adjacent colors.
     const underpaint = patches.map(patch => tracePatch(patch, underpaintPreset));
     let larger;
-    for (const [index, preset] of choices.entries()) {
+    for (const preset of choices) {
       const groups = tiles.map((tile, n) => {
         const standard = patches[n];
         const needsMorePixels = preset.pixelBudget &&
@@ -311,9 +357,8 @@ self.onmessage = ({ data: request }) => {
         const { patch, base } = needsMorePixels ? larger : { patch: standard, base: underpaint[n] };
         return vectorGroup(tile, patch, base + tracePatch(patch, preset), n);
       });
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" overflow="hidden">\n`
-        + groups.join('\n') + '\n</svg>\n';
-      self.postMessage({ type: 'candidate', index: index + 1, svg });
+      const svg = svgDocument(width, height, groups.join('\n'));
+      self.postMessage({ type: 'candidate', index: ++candidateIndex, svg });
     }
     const canRefine = tiles.length === 1 && width * height <= 1800000;
     refinementImage = canRefine ? image : null;
