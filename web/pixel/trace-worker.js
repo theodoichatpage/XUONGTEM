@@ -281,8 +281,17 @@ function svgDocument(width, height, body) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" overflow="hidden">\n${body}\n</svg>\n`;
 }
 
+function hasOpaquePixelsOnly(data) {
+  for (let alpha = 3; alpha < data.length; alpha += 4) {
+    if (data[alpha] !== 255) return false;
+  }
+  return true;
+}
+
 function drawGridCandidate(image, step) {
-  const { width, height } = image;
+  const { data, width, height } = image;
+  const opaque = hasOpaquePixelsOnly(data);
+  const overlap = opaque ? 2 : 0;
   const margin = Math.max(5, Math.round(step / 7));
   const total = Math.ceil(width / step) * Math.ceil(height / step);
   const fine = { colors: 44, tolerance: 0.21, omit: 5, width: 0.52, rareColors: true };
@@ -300,8 +309,11 @@ function drawGridCandidate(image, step) {
       const patch = preparePatch(makePatch(image, tile, standardPixelBudget));
       const paths = tracePatch(patch, underpaintPreset) + tracePatch(patch, fine);
       const id = `o-luoi-${cells.length + 1}`;
-      // Trace the overlap before clipping each cell at its source coordinates.
-      cells.push(`<defs><clipPath id="${id}"><rect x="${x}" y="${y}" width="${right - x}" height="${bottom - y}"/></clipPath></defs>`
+      // Keep the source coordinates. On opaque images neighboring cells overlap
+      // so fractional display scaling cannot reveal the transparent background.
+      const clipRight = Math.min(width, right + overlap);
+      const clipBottom = Math.min(height, bottom + overlap);
+      cells.push(`<defs><clipPath id="${id}"><rect x="${x}" y="${y}" width="${clipRight - x}" height="${clipBottom - y}" shape-rendering="crispEdges"/></clipPath></defs>`
         + `<g clip-path="url(#${id})"><g transform="translate(${left} ${top})">${paths}</g></g>`);
     }
     if (cells.length < total) {
