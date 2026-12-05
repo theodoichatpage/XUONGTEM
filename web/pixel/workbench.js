@@ -217,6 +217,21 @@ function finish(current, message) {
   status.textContent = message;
 }
 
+function complete(current) {
+  finish(current, current.best
+    ? `Đã chọn bản sát nhất trong ${current.checked} bản SVG đã kiểm tra · ${current.tiles} vùng ảnh.`
+    : 'Không có bản SVG hiển thị được để so sánh.');
+}
+
+async function checkCandidate(current, svg) {
+  try {
+    await evaluate(current, svg);
+    current.checked++;
+  } catch {
+    // Other valid candidates may still be compared and exported.
+  }
+}
+
 function monitor(current) {
   let pending = Promise.resolve();
   current.worker.onmessage = ({ data }) => {
@@ -230,19 +245,28 @@ function monitor(current) {
           status.textContent = `Đang vector hóa ${data.tiles} vùng ảnh…`;
           break;
         case 'candidate':
-          try {
-            await evaluate(current, data.svg);
-          } catch {
-            current.rejected++;
-          }
+          await checkCandidate(current, data.svg);
           if (run === current && !current.stopped) {
             status.textContent = `Đã kiểm tra ${data.index}/${current.count} bản SVG…`;
           }
           break;
         case 'done':
-          finish(current, current.best
-            ? `Đã chọn bản sát nhất trong ${current.count - current.rejected} bản SVG đã kiểm tra · ${current.tiles} vùng ảnh.`
-            : 'Không có bản SVG hiển thị được để so sánh.');
+          if (data.canRefine && current.best) {
+            status.textContent = 'Đang tinh chỉnh các vùng sai màu và bóng…';
+            current.worker.postMessage({
+              type: 'refine', svg: current.best.svg,
+              errors: current.best.score.errors, weights: current.detail.weights,
+            });
+          } else {
+            complete(current);
+          }
+          break;
+        case 'refinement':
+          for (const svg of data.svgs) {
+            if (run !== current || current.stopped) return;
+            await checkCandidate(current, svg);
+          }
+          if (run === current && !current.stopped) complete(current);
           break;
         case 'error':
           finish(current, data.message);
@@ -269,7 +293,7 @@ async function load(file) {
   const current = {
     originalUrl: URL.createObjectURL(file),
     name: file.name.replace(/\.[^.]+$/, '') + '.svg',
-    source: null, rendering: null, best: null, worker: null, stopped: false, rejected: 0,
+    source: null, rendering: null, best: null, worker: null, stopped: false, checked: 0,
   };
   run = current;
   status.textContent = 'Đang đọc ảnh gốc…';

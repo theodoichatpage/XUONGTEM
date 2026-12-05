@@ -184,7 +184,65 @@ function vectorGroup(tile, patch, paths, index) {
   return `<g id="vung-${index + 1}" transform="translate(${tile.x} ${tile.y}) scale(${scaleX} ${scaleY})">${paths}</g>`;
 }
 
-self.onmessage = ({ data: { width, height, pixels } }) => {
+function shadeCorrections(image, { svg, errors, weights }) {
+  const { data, width, height } = image;
+  const repair = { colors: 48, tolerance: 0.24, omit: 6, width: 0.42, rareColors: true };
+  const variants = [];
+  for (const threshold of [5, 10]) {
+    const marked = new Uint8Array(errors.length);
+    for (let i = 0; i < errors.length; i++) {
+      if (data[i * 4 + 3] >= 249 && weights[i] >= 34 && errors[i] >= threshold) marked[i] = 1;
+    }
+    let left = width, right = -1, top = height, bottom = -1;
+    const mask = new Uint8Array(errors.length);
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1, i = y * width + 1; x < width - 1; x++, i++) {
+        if (data[i * 4 + 3] < 249) continue;
+        const adjacent = marked[i - 1] + marked[i + 1] + marked[i - width] + marked[i + width];
+        if ((marked[i] && adjacent >= 2) || adjacent === 4) {
+          left = Math.min(left, x);
+          right = Math.max(right, x);
+          top = Math.min(top, y);
+          bottom = Math.max(bottom, y);
+          mask[i] = 1;
+        }
+      }
+    }
+    if (right - left < 2 || bottom - top < 2) continue;
+    const w = right - left + 3, h = bottom - top + 3;
+    const patch = new ImageData(w, h);
+    for (let y = top; y <= bottom; y++) {
+      for (let x = left, i = y * width + left; x <= right; x++, i++) {
+        if (!mask[i]) continue;
+        const destination = ((y - top + 1) * w + x - left + 1) * 4;
+        for (let c = 0; c < 4; c++) patch.data[destination + c] = data[i * 4 + c];
+      }
+    }
+    const paths = tracePatch(patch, repair);
+    if (paths) {
+      const layer = `<g id="hieu-chinh-mau-bong" transform="translate(${left - 1} ${top - 1})">${paths}</g>`;
+      variants.push(svg.replace(/<\/svg>\s*$/, layer + '\n</svg>\n'));
+    }
+  }
+  return variants;
+}
+
+let refinementImage;
+
+self.onmessage = ({ data: request }) => {
+  if (request.type === 'refine') {
+    let svgs = [];
+    try {
+      if (refinementImage) svgs = shadeCorrections(refinementImage, request);
+    } catch {
+      svgs = [];
+    } finally {
+      refinementImage = null;
+      self.postMessage({ type: 'refinement', svgs });
+    }
+    return;
+  }
+  const { width, height, pixels } = request;
   try {
     const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
     const tiles = findTiles(image);
@@ -211,7 +269,9 @@ self.onmessage = ({ data: { width, height, pixels } }) => {
         + groups.join('\n') + '\n</svg>\n';
       self.postMessage({ type: 'candidate', index: index + 1, svg });
     }
-    self.postMessage({ type: 'done' });
+    const canRefine = tiles.length === 1 && width * height <= 1800000;
+    refinementImage = canRefine ? image : null;
+    self.postMessage({ type: 'done', canRefine });
   } catch {
     self.postMessage({ type: 'error', message: 'Không thể vector hóa ảnh này.' });
   }
