@@ -184,61 +184,107 @@ function vectorGroup(tile, patch, paths, index) {
   return `<g id="vung-${index + 1}" transform="translate(${tile.x} ${tile.y}) scale(${scaleX} ${scaleY})">${paths}</g>`;
 }
 
-function shadeCorrections(image, { svg, errors, weights }) {
+function correctionLayer(image, { errors, weights }, area, options) {
   const { data, width, height } = image;
-  const repair = { colors: 48, tolerance: 0.24, omit: 6, width: 0.42, rareColors: true };
-  const variants = [];
-  for (const threshold of [5, 10]) {
-    const marked = new Uint8Array(errors.length);
-    for (let i = 0; i < errors.length; i++) {
-      if (data[i * 4 + 3] >= 249 && weights[i] >= 34 && errors[i] >= threshold) marked[i] = 1;
-    }
-    let left = width, right = -1, top = height, bottom = -1;
-    const mask = new Uint8Array(errors.length);
-    for (let y = 1; y < height - 1; y++) {
-      for (let x = 1, i = y * width + 1; x < width - 1; x++, i++) {
-        if (data[i * 4 + 3] < 249) continue;
-        const adjacent = marked[i - 1] + marked[i + 1] + marked[i - width] + marked[i + width];
-        if ((marked[i] && adjacent >= 2) || adjacent === 4) {
-          left = Math.min(left, x);
-          right = Math.max(right, x);
-          top = Math.min(top, y);
-          bottom = Math.max(bottom, y);
-          mask[i] = 1;
-        }
+  const { x, y, right, bottom } = area;
+  const patchWidth = right - x, patchHeight = bottom - y;
+  if (patchWidth < 3 || patchHeight < 3) return '';
+  const marked = new Uint8Array(patchWidth * patchHeight);
+  for (let row = 0; row < patchHeight; row++) {
+    for (let col = 0; col < patchWidth; col++) {
+      const i = (row + y) * width + col + x;
+      if (data[i * 4 + 3] >= 249 && weights[i] >= options.weight && errors[i] >= options.threshold) {
+        marked[row * patchWidth + col] = 1;
       }
-    }
-    if (right - left < 2 || bottom - top < 2) continue;
-    const w = right - left + 3, h = bottom - top + 3;
-    const patch = new ImageData(w, h);
-    for (let y = top; y <= bottom; y++) {
-      for (let x = left, i = y * width + left; x <= right; x++, i++) {
-        if (!mask[i]) continue;
-        const destination = ((y - top + 1) * w + x - left + 1) * 4;
-        for (let c = 0; c < 4; c++) patch.data[destination + c] = data[i * 4 + c];
-      }
-    }
-    const paths = tracePatch(patch, repair);
-    if (paths) {
-      const layer = `<g id="hieu-chinh-mau-bong" transform="translate(${left - 1} ${top - 1})">${paths}</g>`;
-      variants.push(svg.replace(/<\/svg>\s*$/, layer + '\n</svg>\n'));
     }
   }
-  return variants;
+
+  const patch = new ImageData(patchWidth, patchHeight);
+  let count = 0;
+  // Keep connected source detail, including small accents, inside the padded area.
+  for (let row = 1; row < patchHeight - 1; row++) {
+    for (let col = 1; col < patchWidth - 1; col++) {
+      const j = row * patchWidth + col;
+      const i = (row + y) * width + col + x;
+      if (data[i * 4 + 3] < 249) continue;
+      const neighbors = marked[j - 1] + marked[j + 1] + marked[j - patchWidth] + marked[j + patchWidth];
+      if ((marked[j] && neighbors >= options.neighbors) || neighbors === 4) {
+        for (let c = 0; c < 4; c++) patch.data[j * 4 + c] = data[i * 4 + c];
+        count++;
+      }
+    }
+  }
+  if (count < 5) return '';
+  const paths = tracePatch(patch, options);
+  return paths ? `<g transform="translate(${x} ${y})">${paths}</g>` : '';
+}
+
+function measureCells(width, height, errors, weights) {
+  const step = Math.max(28, Math.ceil(Math.max(width, height) / 8));
+  const cells = [];
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      const right = Math.min(width, x + step), bottom = Math.min(height, y + step);
+      let severity = 0;
+      for (let row = y; row < bottom; row++) {
+        for (let i = row * width + x; i < row * width + right; i++) {
+          if (errors[i] >= 5 && weights[i] >= 24) {
+            severity += (errors[i] - 4) * (1 + weights[i] / 128);
+          }
+        }
+      }
+      cells.push({ x, y, right, bottom, severity });
+    }
+  }
+  const margin = Math.max(5, Math.round(step / 7));
+  const priority = cells.filter(cell => cell.severity >= 45)
+    .sort((a, b) => b.severity - a.severity).slice(0, 8)
+    .map(cell => ({
+      x: Math.max(0, cell.x - margin), y: Math.max(0, cell.y - margin),
+      right: Math.min(width, cell.right + margin),
+      bottom: Math.min(height, cell.bottom + margin),
+    }));
+  return { count: cells.length, priority };
+}
+
+function shadeCorrections(image, request) {
+  const { width, height } = image;
+  const { svg, errors, weights } = request;
+  const repair = { colors: 48, tolerance: 0.24, omit: 6, width: 0.42, rareColors: true };
+  const { count, priority } = measureCells(width, height, errors, weights);
+  const variants = [];
+  function add(id, layers) {
+    if (layers) {
+      const patch = `<g id="${id}">${layers}</g>`;
+      variants.push(svg.replace(/<\/svg>\s*$/, patch + '\n</svg>\n'));
+    }
+  }
+  for (const threshold of [5, 10]) {
+    const layer = correctionLayer(image, request, { x: 0, y: 0, right: width, bottom: height },
+      { ...repair, threshold, weight: 34, neighbors: 2 });
+    add('hieu-chinh-mau-bong', layer);
+  }
+  const fine = { ...repair, colors: 38, omit: 3, tolerance: 0.20, width: 0.35, weight: 24, neighbors: 1 };
+  for (const threshold of [4, 7]) {
+    const layers = priority.map(area => correctionLayer(image, request, area,
+      { ...fine, threshold })).join('');
+    add('hieu-chinh-theo-o', layers);
+  }
+  return { svgs: variants, cells: count };
 }
 
 let refinementImage;
 
 self.onmessage = ({ data: request }) => {
   if (request.type === 'refine') {
-    let svgs = [];
+    let result = { svgs: [], cells: 0 };
     try {
-      if (refinementImage) svgs = shadeCorrections(refinementImage, request);
+      if (refinementImage) result = shadeCorrections(refinementImage, request);
     } catch {
-      svgs = [];
+      // Keep already scored SVGs usable if optional refinement fails.
     } finally {
       refinementImage = null;
-      self.postMessage({ type: 'refinement', svgs });
+      self.postMessage({ type: 'refinement', ...result });
     }
     return;
   }

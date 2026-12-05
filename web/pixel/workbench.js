@@ -197,7 +197,7 @@ function showBest(current) {
   if (!$('difference').hidden) showHeatmap(best.score.errors, width, height);
 }
 
-async function evaluate(current, svg) {
+async function evaluate(current, svg, maximumGlobal = Infinity) {
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   let retained = false;
   try {
@@ -208,6 +208,7 @@ async function evaluate(current, svg) {
     context.drawImage(bitmap, 0, 0, current.width, current.height);
     const pixels = context.getImageData(0, 0, current.width, current.height).data;
     const score = compare(current.source, pixels, current.detail);
+    if (score.global > maximumGlobal) return;
     const rank = current.tiles === 1 ? 0.6 * score.global + 0.4 * score.detail : score.global;
     if (!current.best || rank < current.best.rank
       || (rank === current.best.rank && svg.length < current.best.svg.length)) {
@@ -246,13 +247,13 @@ function finish(current, message, completed = false) {
 
 function complete(current) {
   finish(current, current.best
-    ? `Đã chọn bản sát nhất trong ${current.checked} bản SVG đã kiểm tra · ${current.tiles} vùng ảnh.`
+    ? `Đã chọn bản sát nhất trong ${current.checked} bản SVG đã kiểm tra · ${current.tiles} vùng ảnh.${current.cells ? ` Đã đối chiếu ${current.cells} ô.` : ''}`
     : 'Không có bản SVG hiển thị được để so sánh.', Boolean(current.best));
 }
 
-async function checkCandidate(current, svg) {
+async function checkCandidate(current, svg, maximumGlobal) {
   try {
-    await evaluate(current, svg);
+    await evaluate(current, svg, maximumGlobal);
     current.checked++;
   } catch {
     // Other valid candidates may still be compared and exported.
@@ -283,7 +284,7 @@ function monitor(current) {
         }
         case 'done':
           if (data.canRefine && current.best) {
-            showPhase(2, 'Đang tinh chỉnh các vùng sai màu và bóng…');
+            showPhase(2, 'Đang đối chiếu từng ô và sửa các vùng lệch…');
             current.worker.postMessage({
               type: 'refine', svg: current.best.svg,
               errors: current.best.score.errors, weights: current.detail.weights,
@@ -292,13 +293,16 @@ function monitor(current) {
             complete(current);
           }
           break;
-        case 'refinement':
+        case 'refinement': {
+          current.cells = data.cells;
+          const maximumGlobal = current.best.score.global;
           for (const svg of data.svgs) {
             if (run !== current || current.stopped) return;
-            await checkCandidate(current, svg);
+            await checkCandidate(current, svg, maximumGlobal);
           }
           if (run === current && !current.stopped) complete(current);
           break;
+        }
         case 'error':
           finish(current, data.message);
           break;
