@@ -1,0 +1,174 @@
+/* global ImageTracer */
+importScripts('./imagetracer_v1.2.6.js');
+
+const presets = [
+  { colors: 20, tolerance: 0.85, omit: 5, width: 0.45 },
+  { colors: 34, tolerance: 0.40, omit: 4, width: 0.50 },
+  { colors: 48, tolerance: 0.18, omit: 3, width: 0.60 },
+];
+
+function bands(occupied, minimumGap) {
+  const spans = [];
+  let first = -1;
+  let last = -1;
+  for (let index = 0; index < occupied.length; index++) {
+    if (!occupied[index]) continue;
+    if (first === -1 || index - last > minimumGap) {
+      if (first !== -1) spans.push([Math.max(0, first - 2), Math.min(occupied.length, last + 3)]);
+      first = index;
+    }
+    last = index;
+  }
+  if (first !== -1) spans.push([Math.max(0, first - 2), Math.min(occupied.length, last + 3)]);
+  return spans;
+}
+
+function findTiles(image) {
+  const { data, width, height } = image;
+  const columns = new Uint8Array(width);
+  const rows = new Uint8Array(height);
+  let visible = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] < 72) continue;
+      visible++;
+      columns[x] = 1;
+      rows[y] = 1;
+    }
+  }
+  const whole = [{ x: 0, y: 0, width, height }];
+  if (!visible || visible > width * height * 0.92) return whole;
+  const xs = bands(columns, Math.max(5, Math.ceil(width * 0.008)));
+  const ys = bands(rows, Math.max(5, Math.ceil(height * 0.008)));
+  if (xs.length * ys.length < 2 || xs.length * ys.length > 48) return whole;
+
+  const tiles = [];
+  for (const [y, bottom] of ys) {
+    for (const [x, right] of xs) {
+      let count = 0;
+      for (let row = y; row < bottom; row++) {
+        for (let col = x; col < right; col++) {
+          if (data[(row * width + col) * 4 + 3] >= 72) count++;
+        }
+      }
+      if (count) tiles.push({ x, y, width: right - x, height: bottom - y });
+    }
+  }
+  return tiles.length > 1 ? tiles : whole;
+}
+
+function makePatch(image, tile) {
+  const source = new OffscreenCanvas(tile.width, tile.height);
+  const context = source.getContext('2d', { willReadFrequently: true });
+  context.putImageData(image, -tile.x, -tile.y);
+  const factor = Math.min(1, Math.sqrt(460000 / (tile.width * tile.height)));
+  if (factor === 1) return context.getImageData(0, 0, tile.width, tile.height);
+  const reduced = new OffscreenCanvas(Math.max(1, Math.round(tile.width * factor)),
+    Math.max(1, Math.round(tile.height * factor)));
+  const scaled = reduced.getContext('2d', { willReadFrequently: true });
+  scaled.imageSmoothingQuality = 'high';
+  scaled.drawImage(source, 0, 0, reduced.width, reduced.height);
+  return scaled.getImageData(0, 0, reduced.width, reduced.height);
+}
+
+// Weighted deterministic color seeds favor both common tones and distinct edges.
+function paletteFor(data, size) {
+  const bins = new Map();
+  const stride = data.length > 360000 ? 8 : 4;
+  let hasTransparency = false;
+  for (let i = 0; i < data.length; i += stride) {
+    const a = data[i + 3];
+    if (a < 14) {
+      hasTransparency = true;
+      continue;
+    }
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    const key = ((r >> 3) << 12) + ((g >> 3) << 7) + ((b >> 3) << 2) + (a >> 6);
+    let entry = bins.get(key);
+    if (!entry) {
+      entry = { r: 0, g: 0, b: 0, a: 0, count: 0, nearest: Infinity };
+      bins.set(key, entry);
+    }
+    entry.r += r;
+    entry.g += g;
+    entry.b += b;
+    entry.a += a;
+    entry.count++;
+  }
+  const colors = [...bins.values()];
+  for (const color of colors) {
+    for (const channel of ['r', 'g', 'b', 'a']) {
+      color[channel] = Math.round(color[channel] / color.count);
+    }
+    color.weight = Math.sqrt(color.count);
+  }
+  colors.sort((a, b) => b.count - a.count);
+  const chosen = hasTransparency ? [{ r: 0, g: 0, b: 0, a: 0 }] : [];
+  while (colors.length && chosen.length < size) {
+    let best = 0;
+    let bestScore = -1;
+    for (let i = 0; i < colors.length; i++) {
+      const color = colors[i];
+      const previous = chosen.at(-1);
+      if (previous) {
+        const delta = Math.abs(color.r - previous.r) + Math.abs(color.g - previous.g)
+          + Math.abs(color.b - previous.b) + Math.abs(color.a - previous.a);
+        color.nearest = Math.min(color.nearest, delta);
+      }
+      const score = (previous ? color.nearest : 1) * color.weight;
+      if (score > bestScore) {
+        bestScore = score;
+        best = i;
+      }
+    }
+    const [{ r, g, b, a }] = colors.splice(best, 1);
+    chosen.push({ r, g, b, a });
+  }
+  return chosen.length ? chosen : [{ r: 0, g: 0, b: 0, a: 0 }];
+}
+
+function preparePatch(patch) {
+  const { data } = patch;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 14) data.fill(0, i, i + 4);
+  }
+  return patch;
+}
+
+function vectorGroup(tile, patch, preset, index) {
+  const { colors, tolerance, omit, width } = preset;
+  const svg = ImageTracer.imagedataToSVG(patch, {
+    pal: paletteFor(patch.data, colors),
+    colorquantcycles: 4,
+    mincolorratio: 0,
+    layering: 0,
+    ltres: tolerance,
+    qtres: tolerance,
+    pathomit: omit,
+    roundcoords: 1,
+    strokewidth: width,
+  });
+  const paths = svg.slice(svg.indexOf('>') + 1, svg.lastIndexOf('</svg>'))
+    .replace(/<path\b[^>]*\bopacity="0"[^>]*\/>/g, '');
+  const scaleX = Number((tile.width / patch.width).toFixed(7));
+  const scaleY = Number((tile.height / patch.height).toFixed(7));
+  return `<g id="vung-${index + 1}" transform="translate(${tile.x} ${tile.y}) scale(${scaleX} ${scaleY})">${paths}</g>`;
+}
+
+self.onmessage = ({ data: { width, height, pixels } }) => {
+  try {
+    const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
+    const tiles = findTiles(image);
+    const patches = tiles.map(tile => preparePatch(makePatch(image, tile)));
+    self.postMessage({ type: 'start', tiles: tiles.length, candidates: presets.length });
+    for (const [index, preset] of presets.entries()) {
+      const groups = tiles.map((tile, n) => vectorGroup(tile, patches[n], preset, n));
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" overflow="hidden">\n`
+        + groups.join('\n') + '\n</svg>\n';
+      self.postMessage({ type: 'candidate', index: index + 1, svg });
+    }
+    self.postMessage({ type: 'done' });
+  } catch {
+    self.postMessage({ type: 'error', message: 'Không thể vector hóa ảnh này.' });
+  }
+};

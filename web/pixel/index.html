@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Vector hóa ảnh và đối chiếu từng pixel của SVG với ảnh gốc.">
+  <title>So khớp pixel · Xưởng Tem</title>
+  <link rel="stylesheet" href="./workbench.css">
+  <script type="module" src="./workbench.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/">Xưởng Tem</a>
+    <span>So khớp pixel</span>
+  </header>
+  <main>
+    <div class="actions">
+      <label class="upload">Tải ảnh<input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif"></label>
+      <button id="stop" type="button" hidden>Dừng</button>
+      <a id="download" class="download" hidden>Tải SVG</a>
+    </div>
+    <p id="status" role="status">Chọn ảnh để Xưởng Tem tự tạo và đối chiếu SVG.</p>
+    <div class="columns">
+      <section aria-labelledby="original-heading">
+        <div class="panel-title"><h1 id="original-heading">Ảnh gốc</h1><span id="dimensions"></span></div>
+        <div class="canvas checker" id="drop">
+          <img id="original" alt="Ảnh gốc" hidden>
+          <span id="empty">Thả ảnh vào đây</span>
+        </div>
+      </section>
+      <section aria-labelledby="output-heading">
+        <div class="panel-title"><h2 id="output-heading">SVG</h2></div>
+        <div class="tabs" role="group" aria-label="Chế độ xem kết quả">
+          <button type="button" data-view="preview" aria-pressed="true">Preview</button>
+          <button type="button" data-view="source" aria-pressed="false" disabled>Source</button>
+          <button type="button" data-view="difference" aria-pressed="false" disabled>Sai lệch</button>
+        </div>
+        <div class="canvas checker" id="preview">
+          <img id="vector" alt="Bản SVG có sai lệch thấp nhất" hidden>
+          <span id="placeholder">Chưa có SVG</span>
+        </div>
+        <div class="canvas checker" id="difference" hidden>
+          <canvas id="heatmap" aria-label="Điểm màu đậm biểu thị sai lệch lớn hơn"></canvas>
+        </div>
+        <pre id="source" tabindex="0" hidden></pre>
+      </section>
+    </div>
+    <dl id="metrics" hidden>
+      <div><dt>Số pixel đã so</dt><dd id="pixel-count"></dd></div>
+      <div><dt>Sai lệch toàn ảnh</dt><dd id="global-error"></dd></div>
+      <div><dt>Sai lệch vùng có hình</dt><dd id="subject-error"></dd></div>
+      <div><dt>Pixel trùng khớp</dt><dd id="exact"></dd></div>
+    </dl>
+  </main>
+  <footer>
+    <a href="/">Unlimited SVG Works · Baidu</a>
+    <a href="https://github.com/jankovicsandras/imagetracerjs" target="_blank" rel="noopener noreferrer">ImageTracerJS · So khớp pixel</a>
+  </footer>
+</body>
+</html>
