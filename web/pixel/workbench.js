@@ -584,6 +584,7 @@ async function complete(current) {
   let expired = false;
   const active = () => run === current && !current.stopped && !expired;
   let rows = null;
+  let polishBaseline;
   try {
     rows = await Promise.race([
       checkText(current.originalUrl, current.best.url, current.width, current.height, active, async bounds => {
@@ -601,8 +602,11 @@ async function complete(current) {
         const candidate = await scoreSvg(current, svg);
         if (!candidate) return null;
         current.checked++;
-        if (!active() || candidate.score.global > previous.score.global + 0.0015
-          || candidate.score.missingEdges > previous.score.missingEdges + 0.012) {
+        polishBaseline ??= previous.score;
+        // Smoothing deliberately changes raster antialiasing on letters. Bound
+        // that change globally and require independent glyph and OCR checks.
+        if (!active() || candidate.score.global > polishBaseline.global + 0.005
+          || candidate.score.missingEdges > polishBaseline.missingEdges + 0.012) {
           URL.revokeObjectURL(candidate.url);
           return null;
         }

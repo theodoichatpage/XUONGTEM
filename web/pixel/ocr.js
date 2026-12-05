@@ -197,8 +197,12 @@ export async function checkText(inputUrl, outputUrl, width, height, active, repa
         const validated = await checkLines(worker, original, raster,
           affected.map(i => references[i]), active);
         if (!active() || validated.length !== affected.length) break;
-        if (validated.some((row, i) => !row.matched || !preservesGlyphShape(original, raster, row)
-          || (checked[affected[i]].pixelsMatch && affected[i] !== index && !row.pixelsMatch))) continue;
+        const checks = validated.map((row, i) => ({
+          sameReading: row.matched,
+          sameShape: preservesGlyphShape(original, raster, row),
+          otherRowPreserved: affected[i] === index || !checked[affected[i]].pixelsMatch || row.pixelsMatch,
+        }));
+        if (checks.some(check => !check.sameReading || !check.sameShape || !check.otherRowPreserved)) continue;
         candidate.accept();
         accepted = true;
         for (const [i, row] of validated.entries()) {
