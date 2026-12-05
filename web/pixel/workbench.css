@@ -72,3 +72,39 @@ footer { justify-content: center; padding: 10px 16px; font-size: 13px; }
   section:first-child .canvas { margin-top: 5px; }
   dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 18px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  color: #54656c;
+  font-size: 13px;
+}
+.steps li { display: flex; align-items: center; gap: 7px; }
+.steps li::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border: 1px solid #81928b;
+  border-radius: 50%;
+}
+.steps li[aria-current="step"] { color: var(--green); font-weight: 700; }
+.steps li[aria-current="step"]::before { background: var(--green); border-color: var(--green); }
+.steps li.done { color: var(--green); }
+.steps li.done::before { background: #b8dccd; border-color: #45816a; }
+#preview { position: relative; }
+.draft {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  left: 8px;
+  padding: 3px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: white;
+  color: #4c5e65;
+  font-size: 12px;
+}

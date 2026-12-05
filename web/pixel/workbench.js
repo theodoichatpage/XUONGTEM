@@ -5,6 +5,8 @@ const download = $('download');
 const stop = $('stop');
 const heatmap = $('heatmap');
 const views = [...document.querySelectorAll('[data-view]')];
+const steps = [...document.querySelectorAll('[data-step]')];
+const stepLabels = ['Đang phân tích ảnh', 'Đang phác thảo SVG', 'Đang kiểm tra và hoàn thiện'];
 const integer = new Intl.NumberFormat('vi-VN');
 const percent = new Intl.NumberFormat('vi-VN', {
   style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 2,
@@ -26,7 +28,24 @@ function freeRun(current) {
   if (current.best) URL.revokeObjectURL(current.best.url);
 }
 
+function updateSteps(active, completed = false) {
+  for (const [index, step] of steps.entries()) {
+    step.classList.toggle('done', completed || index < active);
+    if (!completed && index === active) step.setAttribute('aria-current', 'step');
+    else step.removeAttribute('aria-current');
+  }
+}
+
+function showPhase(index, description) {
+  $('steps').hidden = false;
+  updateSteps(index);
+  status.textContent = stepLabels[index] + ' · ' + description;
+}
+
 function resetView() {
+  $('steps').hidden = true;
+  $('draft').hidden = true;
+  updateSteps(-1);
   redisplayOriginal(false);
   $('metrics').hidden = true;
   $('vector').hidden = true;
@@ -165,6 +184,7 @@ function showBest(current) {
   const { best, width, height } = current;
   $('vector').src = best.url;
   $('vector').hidden = false;
+  $('draft').hidden = false;
   $('placeholder').hidden = true;
   $('source').textContent = best.svg;
   for (const button of views.slice(1)) button.disabled = false;
@@ -201,7 +221,7 @@ async function evaluate(current, svg) {
   }
 }
 
-function finish(current, message) {
+function finish(current, message, completed = false) {
   if (run !== current) return;
   current.worker?.terminate();
   current.worker = null;
@@ -209,7 +229,14 @@ function finish(current, message) {
   current.source = null;
   current.detail = null;
   stop.hidden = true;
+  if (completed) {
+    updateSteps(steps.length, true);
+    $('draft').hidden = true;
+  } else {
+    for (const step of steps) step.removeAttribute('aria-current');
+  }
   if (current.best) {
+    download.textContent = completed ? 'Tải SVG' : 'Tải bản tạm';
     download.href = current.best.url;
     download.download = current.name;
     download.hidden = false;
@@ -220,7 +247,7 @@ function finish(current, message) {
 function complete(current) {
   finish(current, current.best
     ? `Đã chọn bản sát nhất trong ${current.checked} bản SVG đã kiểm tra · ${current.tiles} vùng ảnh.`
-    : 'Không có bản SVG hiển thị được để so sánh.');
+    : 'Không có bản SVG hiển thị được để so sánh.', Boolean(current.best));
 }
 
 async function checkCandidate(current, svg) {
@@ -242,17 +269,21 @@ function monitor(current) {
         case 'start':
           current.count = data.candidates;
           current.tiles = data.tiles;
-          status.textContent = `Đang vector hóa ${data.tiles} vùng ảnh…`;
+          showPhase(1, `Đang dựng ${data.tiles} vùng ảnh…`);
           break;
-        case 'candidate':
+        case 'candidate': {
+          const phase = data.index === current.count ? 2 : 1;
+          const progress = `${data.index}/${current.count}`;
+          showPhase(phase, `Đang so bản ${progress} với ảnh gốc…`);
           await checkCandidate(current, data.svg);
           if (run === current && !current.stopped) {
-            status.textContent = `Đã kiểm tra ${data.index}/${current.count} bản SVG…`;
+            showPhase(phase, `Đã xử lý ${progress} bản SVG.`);
           }
           break;
+        }
         case 'done':
           if (data.canRefine && current.best) {
-            status.textContent = 'Đang tinh chỉnh các vùng sai màu và bóng…';
+            showPhase(2, 'Đang tinh chỉnh các vùng sai màu và bóng…');
             current.worker.postMessage({
               type: 'refine', svg: current.best.svg,
               errors: current.best.score.errors, weights: current.detail.weights,
@@ -296,7 +327,7 @@ async function load(file) {
     source: null, rendering: null, best: null, worker: null, stopped: false, checked: 0,
   };
   run = current;
-  status.textContent = 'Đang đọc ảnh gốc…';
+  showPhase(0, 'Đang đọc ảnh gốc…');
   try {
     const image = await bitmapElement(current.originalUrl);
     if (current !== run) return;

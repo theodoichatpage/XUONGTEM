@@ -19,6 +19,11 @@
       <button id="stop" type="button" hidden>Dừng</button>
       <a id="download" class="download" hidden>Tải SVG</a>
     </div>
+    <ol id="steps" class="steps" aria-label="Tiến độ tạo SVG" hidden>
+      <li data-step>Phân tích ảnh</li>
+      <li data-step>Phác thảo SVG</li>
+      <li data-step>Kiểm tra và hoàn thiện</li>
+    </ol>
     <p id="status" role="status">Chọn ảnh để Xưởng Tem tự tạo và đối chiếu SVG.</p>
     <div class="columns">
       <section aria-labelledby="original-heading">
@@ -36,6 +41,7 @@
           <button type="button" data-view="difference" aria-pressed="false" disabled>Sai lệch</button>
         </div>
         <div class="canvas checker" id="preview">
+          <span id="draft" class="draft" hidden>Bản xem trước tạm</span>
           <img id="vector" alt="Bản SVG có sai lệch thấp nhất" hidden>
           <span id="placeholder">Chưa có SVG</span>
         </div>
