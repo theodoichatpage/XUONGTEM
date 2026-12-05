@@ -157,7 +157,7 @@ export async function checkText(inputUrl, outputUrl, width, height, active, repa
     workerBlobURL: false,
   });
   try {
-    const rows = await locateLines(worker, original.canvas, width, height);
+    const rows = await locateLines(worker, sourceImage, width, height);
     await worker.setParameters({ tessedit_pageseg_mode: '7' });
     const references = [];
     for (const row of rows) {
@@ -168,7 +168,7 @@ export async function checkText(inputUrl, outputUrl, width, height, active, repa
       const bounds = { x, y, width: Math.min(width, Math.ceil(row.right) + padding) - x,
         height: Math.min(height, Math.ceil(row.bottom) + padding) - y };
       const processing = { gray: true, red: row.red, pad: 20 };
-      const base = await worker.recognize(renderArea(original.canvas, bounds, 1600, processing).canvas);
+      const base = await worker.recognize(renderArea(sourceImage, bounds, 1600, processing).canvas);
       const baseReading = base.data.confidence >= row.confidence - 5 && asKey(base.data.text)
         ? base.data.text.trim() : row.text;
       references.push({ original: row.shortCode ? readShortCode(row.text) : baseReading,
