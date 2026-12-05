@@ -109,24 +109,46 @@ async function locateLines(worker, image, width, height) {
   return lines.sort((a, b) => b.confidence - a.confidence).slice(0, 10).sort((a, b) => a.top - b.top);
 }
 
-async function checkLines(worker, image, references, active) {
+function rasterize(image, width, height) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(image, 0, 0, width, height);
+  return context;
+}
+
+function identicalPixels(first, second, { x, y, width, height }) {
+  const a = first.getImageData(x, y, width, height).data;
+  const b = second.getImageData(x, y, width, height).data;
+  return a.every((channel, i) => channel === b[i]);
+}
+
+async function checkLines(worker, original, output, references, active) {
   const checked = [];
   for (const row of references) {
     if (!active()) break;
-    const result = await worker.recognize(renderArea(image, row.bounds, 1600, { gray: true, red: row.red, pad: 20 }).canvas);
-    const output = result.data.text.trim();
-    checked.push({ ...row, result: output,
-      matched: row.shortCode ? readShortCode(row.original) === readShortCode(output)
-        : result.data.confidence >= 55 && asKey(row.original) === asKey(output) });
+    const pixelsMatch = identicalPixels(original, output, row.bounds);
+    if (pixelsMatch) {
+      checked.push({ ...row, result: row.original, matched: true, pixelsMatch });
+      continue;
+    }
+    const result = await worker.recognize(renderArea(output.canvas, row.bounds, 1600, { gray: true, red: row.red, pad: 20 }).canvas);
+    const reading = result.data.text.trim();
+    checked.push({ ...row, result: reading, pixelsMatch,
+      matched: row.shortCode ? readShortCode(row.original) === readShortCode(reading)
+        : result.data.confidence >= 55 && asKey(row.original) === asKey(reading) });
   }
   return checked;
 }
 
 export async function checkText(inputUrl, outputUrl, width, height, active, repair) {
-  const [original, output, engine] = await Promise.all([
+  const [sourceImage, outputImage, engine] = await Promise.all([
     getImage(inputUrl), getImage(outputUrl), import(assets + '/tesseract.esm.min.js'),
   ]);
   if (!active()) return [];
+  const original = rasterize(sourceImage, width, height);
+  const output = rasterize(outputImage, width, height);
   const createWorker = engine.createWorker ?? engine.default?.createWorker;
   const worker = await createWorker('vie', 1, {
     workerPath: assets + '/worker.min.js',
@@ -135,7 +157,7 @@ export async function checkText(inputUrl, outputUrl, width, height, active, repa
     workerBlobURL: false,
   });
   try {
-    const rows = await locateLines(worker, original, width, height);
+    const rows = await locateLines(worker, original.canvas, width, height);
     await worker.setParameters({ tessedit_pageseg_mode: '7' });
     const references = [];
     for (const row of rows) {
@@ -146,18 +168,18 @@ export async function checkText(inputUrl, outputUrl, width, height, active, repa
       const bounds = { x, y, width: Math.min(width, Math.ceil(row.right) + padding) - x,
         height: Math.min(height, Math.ceil(row.bottom) + padding) - y };
       const processing = { gray: true, red: row.red, pad: 20 };
-      const base = await worker.recognize(renderArea(original, bounds, 1600, processing).canvas);
+      const base = await worker.recognize(renderArea(original.canvas, bounds, 1600, processing).canvas);
       const baseReading = base.data.confidence >= row.confidence - 5 && asKey(base.data.text)
         ? base.data.text.trim() : row.text;
       references.push({ original: row.shortCode ? readShortCode(row.text) : baseReading,
         bounds, red: row.red, shortCode: row.shortCode });
     }
-    const checked = await checkLines(worker, output, references, active);
-    const failed = checked.filter(row => !row.matched);
+    const checked = await checkLines(worker, original, output, references, active);
+    const failed = checked.filter(row => !row.pixelsMatch);
     if (!active() || !failed.length) return checked;
     const revisedUrl = await repair(failed.map(row => row.bounds));
     if (!revisedUrl || !active()) return checked;
-    return await checkLines(worker, await getImage(revisedUrl), references, active);
+    return await checkLines(worker, original, rasterize(await getImage(revisedUrl), width, height), references, active);
   } finally {
     await worker.terminate();
   }

@@ -366,6 +366,34 @@ async function inspectBaidu(current) {
   }
 }
 
+function combineVerifiedRegions(current, baidu, pixel) {
+  const { width, height } = current;
+  const step = Math.max(24, Math.ceil(Math.max(width, height) / 16));
+  const rectangles = [];
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      const w = Math.min(step, width - x);
+      const h = Math.min(step, height - y);
+      let gain = 0;
+      let foreground = 0;
+      for (let row = y; row < y + h; row++) {
+        for (let i = row * width + x; i < row * width + x + w; i++) {
+          gain += (pixel.score.errors[i] - baidu.score.errors[i]) * (1 + current.detail.weights[i] / 128);
+          if (current.detail.weights[i] >= 30) foreground++;
+        }
+      }
+      if (foreground >= 12 && gain > w * h * 0.5) rectangles.push(`M${x} ${y}h${w}v${h}h-${w}z`);
+    }
+  }
+  if (!rectangles.length) return null;
+  const preserved = rectangles.join('');
+  const full = `M0 0H${width}V${height}H0z`;
+  const outer = `<svg xmlns="${svgNamespace}" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`;
+  return outer + `<defs><clipPath id="vung-baidu"><path d="${preserved}" shape-rendering="crispEdges"/></clipPath>
+    <clipPath id="vung-can-sua"><path d="${full}${preserved}" clip-rule="evenodd" shape-rendering="crispEdges"/></clipPath></defs>
+    <g clip-path="url(#vung-baidu)">${baidu.svg}</g><g clip-path="url(#vung-can-sua)">${pixel.svg}</g></svg>`;
+}
+
 async function chooseBaidu(current, rows) {
   const baseline = current.best;
   let choice = null;
@@ -384,6 +412,24 @@ async function chooseBaidu(current, rows) {
       choice = candidate;
     } else {
       URL.revokeObjectURL(candidate.url);
+    }
+  }
+  const joint = combineVerifiedRegions(current, current.baidu, baseline);
+  if (joint) {
+    try {
+      const candidate = await scoreSvg(current, joint);
+      if (candidate) {
+        current.checked++;
+        if (candidate.score.global <= baseline.score.global && candidate.score.detail <= baseline.score.detail
+          && better(candidate, baseline) && better(candidate, choice)) {
+          if (choice) URL.revokeObjectURL(choice.url);
+          choice = candidate;
+        } else {
+          URL.revokeObjectURL(candidate.url);
+        }
+      }
+    } catch {
+      // A failed composition leaves the already scored candidates available.
     }
   }
   if (!choice) return rows;
@@ -457,14 +503,16 @@ function showTextAudit(rows) {
     $('text-audit-summary').textContent = 'Chưa chạy được OCR. Hãy kiểm tra chữ trực tiếp trong Preview nếu ảnh có chữ.';
     return;
   }
-  const count = rows.filter(row => row.matched).length;
+  const exactRows = rows.filter(row => row.pixelsMatch).length;
+  const ocrRows = rows.filter(row => row.matched && !row.pixelsMatch).length;
   $('text-audit-summary').textContent = rows.length
-    ? `OCR đọc trùng ${count}/${rows.length} dòng đã nhận diện.`
+    ? `${exactRows}/${rows.length} vùng chữ khớp từng pixel · ${ocrRows} vùng khác trùng kết quả OCR.`
     : 'OCR chưa nhận diện được dòng chữ nào đủ rõ để đối chiếu.';
   for (const row of rows) {
     const item = document.createElement('li');
-    item.textContent = row.matched
-      ? `Khớp · ${row.original}`
+    item.textContent = row.pixelsMatch
+      ? `Nét khớp ảnh gốc · OCR đọc: ${row.original}`
+      : row.matched ? `OCR đọc trùng · ${row.original}`
       : `Cần kiểm tra · Gốc: ${row.original} · SVG: ${row.result || 'chưa đọc được'}`;
     list.appendChild(item);
   }
