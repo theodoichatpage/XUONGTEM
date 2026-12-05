@@ -3,44 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Xưởng Tem chuyển ảnh thành SVG bằng ứng dụng Unlimited SVG của akhaliq.">
+  <meta name="description" content="Xưởng Tem chuyển ảnh tem, logo và hình minh họa thành SVG có thể chỉnh sửa bằng Unlimited SVG Works.">
   <title>Xưởng Tem</title>
   <style>
-    * { box-sizing: border-box; }
     body {
       display: grid;
-      grid-template-rows: auto minmax(18rem, 1fr) auto;
-      min-height: 100vh;
-      min-height: 100dvh;
+      grid-template-rows: minmax(0, 1fr) auto;
+      height: 100vh;
+      height: 100dvh;
       margin: 0;
       color: #243048;
       background: #fff;
       font: 13px/1.5 system-ui, sans-serif;
     }
-    .site-header {
-      padding: 9px clamp(12px, 3vw, 28px);
-      border-bottom: 1px solid #e3e8ef;
-      background: #f7f9fc;
-    }
-    .brand {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 4px 16px;
-    }
-    h1 {
-      margin: 0;
-      color: #14233c;
-      font-size: 18px;
-      line-height: 1.3;
-    }
-    details { margin-top: 4px; }
-    summary {
-      width: fit-content;
-      color: #254d83;
-      cursor: pointer;
-    }
-    details ol { margin: 6px 0; padding-left: 24px; }
     iframe { display: block; width: 100%; height: 100%; border: 0; }
     footer {
       display: flex;
@@ -52,35 +27,15 @@
       background: #f7f9fc;
     }
     a { color: #254d83; text-underline-offset: 2px; }
-    a:focus-visible, summary:focus-visible { outline: 2px solid #254d83; outline-offset: 2px; }
+    a:focus-visible { outline: 2px solid #254d83; outline-offset: 2px; }
   </style>
 </head>
 <body>
-  <header class="site-header">
-    <div class="brand">
-      <h1>Xưởng Tem</h1>
-      <span>Chuyển ảnh tem, logo và hình minh họa thành SVG</span>
-    </div>
-    <details>
-      <summary>Ảnh mẫu và cách tải SVG</summary>
-      <ol>
-        <li>Thả ảnh vào khung hoặc chọn <strong>Try the sample image</strong>.</li>
-        <li>Bấm <strong>Vectorize</strong> để tạo SVG.</li>
-        <li>Dùng <strong>Preview</strong> để xem hình và <strong>Code</strong> để xem mã SVG.</li>
-        <li>Bấm <strong>Download SVG</strong> để tải tệp.</li>
-      </ol>
-    </details>
-  </header>
-  <iframe
-    src="https://akhaliq-unlimited-svg-zerogpu.hf.space/"
-    title="Unlimited SVG · ZeroGPU Studio"
-    allow="fullscreen"
-    allowfullscreen
-  ></iframe>
+  <iframe src="https://unlimited-svg.github.io/demo/" title="Unlimited SVG Works · Giao diện gốc của Baidu"></iframe>
   <footer>
-    <span>Unlimited SVG · ZeroGPU Studio của akhaliq</span>
-    <a href="https://huggingface.co/spaces/akhaliq/Unlimited-SVG-ZeroGPU" target="_blank" rel="noopener noreferrer">Nguồn và quyền tác giả</a>
-    <a href="https://akhaliq-unlimited-svg-zerogpu.hf.space/" target="_blank" rel="noopener noreferrer">Mở ứng dụng gốc</a>
+    <strong>Xưởng Tem</strong>
+    <span>Unlimited SVG Works của Baidu</span>
+    <a href="https://github.com/baidu/Unlimited-SVG" target="_blank" rel="noopener noreferrer">Mã nguồn và giấy phép</a>
   </footer>
 </body>
 </html>
