@@ -4,6 +4,7 @@ importScripts('./imagetracer_v1.2.6.js');
 const standardPixelBudget = 460000;
 const finePreset = { colors: 64, tolerance: 0.18, omit: 5, width: 0.54, pixelBudget: 920000, rareColors: true };
 const shadePreset = { colors: 82, tolerance: 0.22, omit: 7, width: 0.55, pixelBudget: 920000, blur: 1 };
+const contourPreset = { colors: 72, tolerance: 0.13, omit: 2, width: 0.44, pixelBudget: 920000, rareColors: true };
 const underpaintPreset = { colors: 11, tolerance: 0.72, omit: 7, width: 0.68 };
 const presets = [
   { colors: 20, tolerance: 0.95, omit: 22, width: 0.52 },
@@ -347,6 +348,7 @@ self.onmessage = ({ data: request }) => {
     const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
     const tiles = findTiles(image);
     const choices = tiles.length === 1 ? [...presets, finePreset, shadePreset] : presets;
+    if (tiles.length === 1 && width * height <= contourPreset.pixelBudget) choices.push(contourPreset);
     const useGrid = tiles.length === 1 && width * height <= 1800000 && Math.min(width, height) >= 56;
     let candidateIndex = 0;
     self.postMessage({ type: 'start', tiles: tiles.length, candidates: choices.length + Number(useGrid),

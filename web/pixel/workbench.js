@@ -1,4 +1,4 @@
-import { checkText, restoreTextPaths } from './ocr.js';
+import { checkText, restoreTextPaths, smoothTextPaths } from './ocr.js';
 
 const $ = id => document.getElementById(id);
 const fileInput = $('file');
@@ -128,6 +128,8 @@ function compare(source, result, reference) {
   let detailColor = 0;
   let detailContrast = 0;
   let weightSum = 0;
+  let strongEdges = 0;
+  let brokenEdges = 0;
   const maxPixelError = 6 * 255 * 255;
   const { light, weights, width, step } = reference;
   const resultLight = luminance(result);
@@ -152,6 +154,27 @@ function compare(source, result, reference) {
       const delta = light[i] - resultLight[i];
       detailContrast += weight * (Math.abs(light[nx] - resultLight[nx] - delta)
         + Math.abs(light[ny] - resultLight[ny] - delta));
+      if (light.length <= 1800000) {
+        // Compare the signed edge with one-pixel positional tolerance. This
+        // favors continuous boundaries even where the areas have similar colors.
+        const across = light[nx] - light[i];
+        const down = light[ny] - light[i];
+        const horizontal = Math.abs(across) >= Math.abs(down);
+        const edge = horizontal ? across : down;
+        if (Math.abs(edge) >= 52) {
+          const stride = horizontal ? 1 : width;
+          const position = horizontal ? i % width : Math.floor(i / width);
+          const limit = horizontal ? width : light.length / width;
+          const near = position > 0 ? i - stride : i;
+          const far = position + 2 * step < limit ? i + 2 * step * stride : i + step * stride;
+          const sign = Math.sign(edge);
+          const response = Math.max(sign * (resultLight[i + step * stride] - resultLight[i]),
+            sign * (resultLight[i] - resultLight[near]),
+            sign * (resultLight[far] - resultLight[i + step * stride]));
+          strongEdges++;
+          if (response < Math.abs(edge) * 0.38) brokenEdges++;
+        }
+      }
       detailColor += weight * error;
       weightSum += weight;
     }
@@ -165,6 +188,8 @@ function compare(source, result, reference) {
   return {
     global,
     detail,
+    edgesMeasured: strongEdges > 0,
+    missingEdges: strongEdges ? brokenEdges / strongEdges : 0,
     subject: foreground ? total / (foreground * maxPixelError) : 0,
     exact: exact / errors.length,
     errors,
@@ -226,6 +251,7 @@ function showBest(current) {
   $('global-error').textContent = percent.format(best.score.global);
   $('subject-error').textContent = percent.format(best.score.subject);
   $('detail-error').textContent = percent.format(best.score.detail);
+  $('missing-edges').textContent = best.score.edgesMeasured ? percent.format(best.score.missingEdges) : 'Chưa đo';
   $('exact').textContent = percent.format(best.score.exact);
   $('metrics').hidden = false;
   if (!$('difference').hidden) showHeatmap(best.score.errors, width, height, current.gridStep);
@@ -244,7 +270,7 @@ async function scoreSvg(current, svg) {
     context.drawImage(bitmap, 0, 0, current.width, current.height);
     const pixels = context.getImageData(0, 0, current.width, current.height).data;
     const score = compare(current.source, pixels, current.detail);
-    const rank = current.tiles === 1 ? 0.6 * score.global + 0.4 * score.detail : score.global;
+    const rank = current.tiles === 1 ? 0.55 * score.global + 0.35 * score.detail + 0.10 * score.missingEdges : score.global;
     return { url, svg, score, rank };
   } catch (error) {
     URL.revokeObjectURL(url);
@@ -503,14 +529,16 @@ function showTextAudit(rows) {
     $('text-audit-summary').textContent = 'Chưa chạy được OCR. Hãy kiểm tra chữ trực tiếp trong Preview nếu ảnh có chữ.';
     return;
   }
+  const smoothRows = rows.filter(row => row.smoothed).length;
   const exactRows = rows.filter(row => row.pixelsMatch).length;
-  const ocrRows = rows.filter(row => row.matched && !row.pixelsMatch).length;
+  const ocrRows = rows.filter(row => row.matched && !row.pixelsMatch && !row.smoothed).length;
   $('text-audit-summary').textContent = rows.length
-    ? `${exactRows}/${rows.length} vùng chữ khớp từng pixel · ${ocrRows} vùng khác trùng kết quả OCR.`
+    ? `${exactRows}/${rows.length} vùng chữ khớp từng pixel · ${smoothRows} vùng đã làm sạch nét · ${ocrRows} vùng khác trùng OCR.`
     : 'OCR chưa nhận diện được dòng chữ nào đủ rõ để đối chiếu.';
   for (const row of rows) {
     const item = document.createElement('li');
-    item.textContent = row.pixelsMatch
+    item.textContent = row.smoothed ? `Nét đã làm sạch · ${row.original}`
+      : row.pixelsMatch
       ? `Nét khớp ảnh gốc · OCR đọc: ${row.original}`
       : row.matched ? `OCR đọc trùng · ${row.original}`
       : `Cần kiểm tra · Gốc: ${row.original} · SVG: ${row.result || 'chưa đọc được'}`;
@@ -565,6 +593,21 @@ async function complete(current) {
         showPhase(2, 'Đang giữ lại nét chữ từ ảnh gốc và kiểm tra lần hai…');
         await checkCandidate(current, svg, previous.score.global);
         return current.best !== previous ? current.best.url : null;
+      }, async row => {
+        const previous = current.best;
+        const svg = smoothTextPaths(previous.svg, current.source, current.width, current.height, row);
+        if (!svg) return null;
+        showPhase(2, 'Đang kiểm tra nét chữ thẳng, góc chữ và ký tự sau khi làm sạch…');
+        const candidate = await scoreSvg(current, svg);
+        if (!candidate) return null;
+        current.checked++;
+        if (!active() || candidate.score.global > previous.score.global + 0.0015
+          || candidate.score.missingEdges > previous.score.missingEdges + 0.012) {
+          URL.revokeObjectURL(candidate.url);
+          return null;
+        }
+        return { url: candidate.url,
+          accept: () => setBest(current, candidate), discard: () => URL.revokeObjectURL(candidate.url) };
       }),
       new Promise(resolve => {
         timer = setTimeout(() => { expired = true; resolve(null); }, 40000);

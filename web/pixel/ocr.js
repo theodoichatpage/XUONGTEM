@@ -1,3 +1,5 @@
+import './imagetracer_v1.2.6.js';
+
 const assets = '/pixel/ocr-assets';
 
 function asKey(text) {
@@ -142,7 +144,7 @@ async function checkLines(worker, original, output, references, active) {
   return checked;
 }
 
-export async function checkText(inputUrl, outputUrl, width, height, active, repair) {
+export async function checkText(inputUrl, outputUrl, width, height, active, repair, polish) {
   const [sourceImage, outputImage, engine] = await Promise.all([
     getImage(inputUrl), getImage(outputUrl), import(assets + '/tesseract.esm.min.js'),
   ]);
@@ -174,12 +176,41 @@ export async function checkText(inputUrl, outputUrl, width, height, active, repa
       references.push({ original: row.shortCode ? readShortCode(row.text) : baseReading,
         bounds, red: row.red, shortCode: row.shortCode });
     }
-    const checked = await checkLines(worker, original, output, references, active);
+    let checked = await checkLines(worker, original, output, references, active);
     const failed = checked.filter(row => !row.pixelsMatch);
-    if (!active() || !failed.length) return checked;
-    const revisedUrl = await repair(failed.map(row => row.bounds));
-    if (!revisedUrl || !active()) return checked;
-    return await checkLines(worker, original, rasterize(await getImage(revisedUrl), width, height), references, active);
+    if (active() && failed.length) {
+      const revisedUrl = await repair(failed.map(row => row.bounds));
+      if (revisedUrl && active()) {
+        checked = await checkLines(worker, original,
+          rasterize(await getImage(revisedUrl), width, height), references, active);
+      }
+    }
+    if (!active() || !polish) return checked;
+    for (let index = 0; index < checked.length && active(); index++) {
+      const candidate = await polish(checked[index]);
+      if (!candidate) continue;
+      let accepted = false;
+      try {
+        const raster = rasterize(await getImage(candidate.url), width, height);
+        const affected = references.flatMap((row, i) =>
+          boundsIntersect(row.bounds, references[index].bounds) ? [i] : []);
+        const validated = await checkLines(worker, original, raster,
+          affected.map(i => references[i]), active);
+        if (!active() || validated.length !== affected.length) break;
+        if (validated.some((row, i) => !row.matched || !preservesGlyphShape(original, raster, row)
+          || (checked[affected[i]].pixelsMatch && affected[i] !== index && !row.pixelsMatch))) continue;
+        candidate.accept();
+        accepted = true;
+        for (const [i, row] of validated.entries()) {
+          const position = affected[i];
+          checked[position] = { ...row, smoothed: position === index || checked[position].smoothed };
+        }
+      } finally {
+        if (!accepted) candidate.discard();
+      }
+    }
+    return checked;
+
   } finally {
     await worker.terminate();
   }
@@ -230,4 +261,96 @@ export function restoreTextPaths(svg, source, width, height, bounds, layerId = '
   const paths = Array.from(colorPaths, ([color, commands]) =>
     `<path fill="#${color.toString(16).padStart(6, '0')}" d="${commands.join('')}"/>`);
   return svg.replace(/<\/svg>\s*$/, `<g id="${layerId}" shape-rendering="crispEdges">${paths.join('')}</g>\n</svg>\n`);
+}
+
+function ink(r, g, b, red) {
+  return red ? r - Math.max(g, b) - 45 : 151 - (0.2126 * r + 0.7152 * g + 0.0722 * b);
+}
+
+function boundsIntersect(a, b) {
+  return a.x < b.x + b.width && b.x < a.x + a.width
+    && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+function preservesGlyphShape(original, result, row) {
+  const { x, y, width, height } = row.bounds;
+  const a = original.getImageData(x, y, width, height).data;
+  const b = result.getImageData(x, y, width, height).data;
+  let overlap = 0;
+  let total = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    const first = ink(a[i], a[i + 1], a[i + 2], row.red) > 0;
+    const second = ink(b[i], b[i + 1], b[i + 2], row.red) > 0;
+    if (first || second) total++;
+    if (first && second) overlap++;
+  }
+  return total > 0 && overlap / total >= 0.82;
+}
+
+function smoothRow(source, sourceWidth, row) {
+  const { x, y, width, height } = row.bounds;
+  if (width * height > 18000 || height < 12 || row.shortCode || !row.matched) return '';
+  const patch = new ImageData(width, height);
+  const edge = [[], [], []];
+  const fill = [0, 0, 0];
+  let dark = 0;
+  for (let iy = 0; iy < height; iy++) {
+    for (let ix = 0; ix < width; ix++) {
+      const src = ((y + iy) * sourceWidth + x + ix) * 4;
+      if (source[src + 3] !== 255) return '';
+      const r = source[src], g = source[src + 1], b = source[src + 2];
+      const strength = ink(r, g, b, row.red);
+      const boundary = !ix || !iy || ix === width - 1 || iy === height - 1;
+      if (boundary && strength < -12) {
+        edge[0].push(r);
+        edge[1].push(g);
+        edge[2].push(b);
+      }
+      if (strength > 32) {
+        fill[0] += r;
+        fill[1] += g;
+        fill[2] += b;
+        dark++;
+      }
+      const offset = (iy * width + ix) * 4;
+      const intensity = Math.max(0, Math.min(255, 128 - strength));
+      patch.data.fill(intensity, offset, offset + 3);
+      patch.data[offset + 3] = 255;
+    }
+  }
+  if (edge[0].length < (width + height) * 1.3 || dark < 14) return '';
+  const paper = edge.map(values => {
+    values.sort((a, b) => a - b);
+    return values[Math.floor(values.length / 2)];
+  });
+  if (edge.some(values => values[Math.floor(values.length * 0.9)] - values[Math.floor(values.length * 0.1)] > 32)) return '';
+  const maskCanvas = new OffscreenCanvas(width, height);
+  maskCanvas.getContext('2d').putImageData(patch, 0, 0);
+  const scale = 3;
+  const sampled = new OffscreenCanvas(width * scale, height * scale).getContext('2d');
+  sampled.imageSmoothingQuality = 'medium';
+  sampled.drawImage(maskCanvas, 0, 0, width * scale, height * scale);
+  const bitmap = sampled.getImageData(0, 0, width * scale, height * scale);
+  for (let i = 0; i < bitmap.data.length; i += 4) {
+    bitmap.data.fill(bitmap.data[i] < 128 ? 0 : 255, i, i + 3);
+  }
+  const color = fill.map(value => Math.round(value / dark)).join(',');
+  const options = {
+    pal: [{ r: 0, g: 0, b: 0, a: 255 }, { r: 255, g: 255, b: 255, a: 255 }],
+    colorquantcycles: 1, ltres: 0.8, qtres: 0.6, pathomit: 3, roundcoords: 2,
+    strokewidth: 0, scale: 1 / scale, rightangleenhance: true,
+  };
+  const tracer = self.ImageTracer;
+  const traced = tracer.imagedataToTracedata(bitmap, options);
+  const contours = traced.layers[0].map((_, index) =>
+    tracer.svgpathstring(traced, 0, index, options)).join('').replaceAll('rgb(0,0,0)', `rgb(${color})`);
+  if (!contours) return '';
+  return `<g transform="translate(${x} ${y})"><rect width="${width}" height="${height}" fill="rgb(${paper})"/>${contours}</g>`;
+}
+
+export function smoothTextPaths(svg, source, width, height, row) {
+  if (width * height > 1800000) return null;
+  const paths = smoothRow(source, width, row);
+  if (!paths) return null;
+  return svg.replace(/<\/svg>\s*$/, `<g class="net-chu-lam-sach">${paths}</g></svg>`);
 }
