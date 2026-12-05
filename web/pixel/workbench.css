@@ -43,8 +43,8 @@ section { padding: 14px; border: 1px solid var(--edge); border-radius: 10px; bac
 .panel-title { min-height: 29px; justify-content: space-between; }
 h1, h2 { margin: 0; font-size: 16px; }
 #dimensions { color: #4c5e65; font-size: 13px; }
-.tabs { min-height: 43px; padding: 4px 0; }
-section:first-child .canvas { margin-top: 43px; }
+.tabs { min-height: 47px; padding: 4px 0; }
+section:first-child .canvas { margin-top: 47px; }
 .canvas, pre {
   display: grid;
   place-items: center;

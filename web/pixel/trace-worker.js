@@ -2,9 +2,9 @@
 importScripts('./imagetracer_v1.2.6.js');
 
 const presets = [
-  { colors: 20, tolerance: 0.85, omit: 5, width: 0.45 },
-  { colors: 34, tolerance: 0.40, omit: 4, width: 0.50 },
-  { colors: 48, tolerance: 0.18, omit: 3, width: 0.60 },
+  { colors: 20, tolerance: 0.95, omit: 22, width: 0.52 },
+  { colors: 32, tolerance: 0.55, omit: 17, width: 0.55 },
+  { colors: 44, tolerance: 0.30, omit: 13, width: 0.60 },
 ];
 
 function bands(occupied, minimumGap) {
@@ -135,6 +135,28 @@ function preparePatch(patch) {
   return patch;
 }
 
+function compactPaths(svg) {
+  // The tracer emits consecutive paths in palette order. Combine those
+  // with identical paint without reordering layers.
+  const result = [];
+  let paint;
+  let segments = [];
+  function flush() {
+    if (segments.length) result.push(`<path ${paint}d="${segments.join('')}"/>`);
+    segments = [];
+  }
+  for (const [, style, path] of svg.matchAll(/<path ([^>]+?)d="([^"]+)"[^>]*\/>/g)) {
+    if (style.includes('opacity="0"')) continue;
+    if (style !== paint) {
+      flush();
+      paint = style;
+    }
+    segments.push(path.replace(/\s*([MLQZ])\s*/g, '$1').trim());
+  }
+  flush();
+  return result.join('');
+}
+
 function vectorGroup(tile, patch, preset, index) {
   const { colors, tolerance, omit, width } = preset;
   const svg = ImageTracer.imagedataToSVG(patch, {
@@ -148,8 +170,7 @@ function vectorGroup(tile, patch, preset, index) {
     roundcoords: 1,
     strokewidth: width,
   });
-  const paths = svg.slice(svg.indexOf('>') + 1, svg.lastIndexOf('</svg>'))
-    .replace(/<path\b[^>]*\bopacity="0"[^>]*\/>/g, '');
+  const paths = compactPaths(svg);
   const scaleX = Number((tile.width / patch.width).toFixed(7));
   const scaleY = Number((tile.height / patch.height).toFixed(7));
   return `<g id="vung-${index + 1}" transform="translate(${tile.x} ${tile.y}) scale(${scaleX} ${scaleY})">${paths}</g>`;

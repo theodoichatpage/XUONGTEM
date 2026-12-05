@@ -122,9 +122,6 @@ function showBest(current) {
   $('subject-error').textContent = percent.format(best.score.subject);
   $('exact').textContent = percent.format(best.score.exact);
   $('metrics').hidden = false;
-  download.href = best.url;
-  download.download = current.name;
-  download.hidden = false;
   if (!$('difference').hidden) showHeatmap(best.score.errors, width, height);
 }
 
@@ -158,6 +155,11 @@ function finish(current, message) {
   current.rendering = null;
   current.source = null;
   stop.hidden = true;
+  if (current.best) {
+    download.href = current.best.url;
+    download.download = current.name;
+    download.hidden = false;
+  }
   status.textContent = message;
 }
 
