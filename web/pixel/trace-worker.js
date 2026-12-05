@@ -3,6 +3,7 @@ importScripts('./imagetracer_v1.2.6.js');
 
 const standardPixelBudget = 460000;
 const finePreset = { colors: 64, tolerance: 0.18, omit: 5, width: 0.54, pixelBudget: 920000, rareColors: true };
+const shadePreset = { colors: 82, tolerance: 0.22, omit: 7, width: 0.55, pixelBudget: 920000, blur: 1 };
 const underpaintPreset = { colors: 11, tolerance: 0.72, omit: 7, width: 0.68 };
 const presets = [
   { colors: 20, tolerance: 0.95, omit: 22, width: 0.52 },
@@ -160,7 +161,7 @@ function compactPaths(svg) {
   return result.join('');
 }
 
-function tracePatch(patch, { colors, tolerance, omit, width, rareColors }) {
+function tracePatch(patch, { colors, tolerance, omit, width, rareColors, blur = 0 }) {
   const svg = ImageTracer.imagedataToSVG(patch, {
     pal: paletteFor(patch.data, colors, rareColors),
     colorquantcycles: 4,
@@ -171,6 +172,8 @@ function tracePatch(patch, { colors, tolerance, omit, width, rareColors }) {
     pathomit: omit,
     roundcoords: 1,
     strokewidth: width,
+    blurradius: blur,
+    blurdelta: 18,
   });
   return compactPaths(svg);
 }
@@ -185,21 +188,23 @@ self.onmessage = ({ data: { width, height, pixels } }) => {
   try {
     const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
     const tiles = findTiles(image);
-    const choices = tiles.length === 1 ? [...presets, finePreset] : presets;
+    const choices = tiles.length === 1 ? [...presets, finePreset, shadePreset] : presets;
     self.postMessage({ type: 'start', tiles: tiles.length, candidates: choices.length });
 
     const patches = tiles.map(tile => preparePatch(makePatch(image, tile, standardPixelBudget)));
     // Coarse paint below the detail layer fills seams between adjacent colors.
     const underpaint = patches.map(patch => tracePatch(patch, underpaintPreset));
+    let larger;
     for (const [index, preset] of choices.entries()) {
       const groups = tiles.map((tile, n) => {
         const standard = patches[n];
         const needsMorePixels = preset.pixelBudget &&
           (standard.width !== tile.width || standard.height !== tile.height);
-        const patch = needsMorePixels
-          ? preparePatch(makePatch(image, tile, preset.pixelBudget))
-          : standard;
-        const base = needsMorePixels ? tracePatch(patch, underpaintPreset) : underpaint[n];
+        if (needsMorePixels && !larger) {
+          const patch = preparePatch(makePatch(image, tile, preset.pixelBudget));
+          larger = { patch, base: tracePatch(patch, underpaintPreset) };
+        }
+        const { patch, base } = needsMorePixels ? larger : { patch: standard, base: underpaint[n] };
         return vectorGroup(tile, patch, base + tracePatch(patch, preset), n);
       });
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" overflow="hidden">\n`

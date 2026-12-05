@@ -62,7 +62,7 @@ section:first-child .canvas { margin-top: 47px; }
 .canvas img, .canvas canvas { display: block; width: 100%; max-height: 65vh; object-fit: contain; }
 .canvas.drag { outline: 2px dashed var(--green); outline-offset: -5px; }
 pre { display: block; max-height: 60vh; padding: 12px; margin: 0; overflow: auto; }
-dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+dl { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 dl div { background: #fff; border: 1px solid var(--edge); border-radius: 6px; padding: 8px 12px; }
 dt { color: #4c5e65; font-size: 13px; }
 dd { margin: 0; font-size: 17px; font-variant-numeric: tabular-nums; }

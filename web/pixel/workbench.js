@@ -65,11 +65,46 @@ function bitmapElement(url) {
   });
 }
 
+function luminance(data) {
+  const values = new Uint8Array(data.length / 4);
+  for (let i = 0, offset = 0; i < values.length; i++, offset += 4) {
+    const alpha = data[offset + 3] / 255;
+    const rgb = (54 * data[offset] + 183 * data[offset + 1] + 19 * data[offset + 2]) / 256;
+    values[i] = Math.round(rgb * alpha + 127 * (1 - alpha));
+  }
+  return values;
+}
+
+function prepareDetail(source, width, height) {
+  const light = luminance(source);
+  const weights = new Uint8Array(light.length);
+  const step = Math.max(1, Math.round(Math.min(width, height) / 170));
+  for (let y = 0, i = 0; y < height; y++) {
+    for (let x = 0; x < width; x++, i++) {
+      const offset = i * 4;
+      const r = source[offset], g = source[offset + 1], b = source[offset + 2];
+      const color = Math.max(r, g, b) - Math.min(r, g, b);
+      const nx = x + step < width ? i + step : i;
+      const ny = y + step < height ? i + step * width : i;
+      const gradient = Math.abs(light[nx] - light[i]) + Math.abs(light[ny] - light[i]);
+      weights[i] = Math.min(255, Math.round((Math.max(0, color - 10) * 0.8 + gradient * 2.5)
+        * source[offset + 3] / 255));
+    }
+  }
+  return { light, weights, width, step };
+}
+
 // Compare every pixel on black and white. Fully transparent RGB is immaterial.
-function compare(source, result) {
+function compare(source, result, reference) {
   let total = 0;
   let foreground = 0;
   let exact = 0;
+  let detailColor = 0;
+  let detailContrast = 0;
+  let weightSum = 0;
+  const maxPixelError = 6 * 255 * 255;
+  const { light, weights, width, step } = reference;
+  const resultLight = luminance(result);
   const errors = new Uint8Array(source.length / 4);
   for (let offset = 0; offset < source.length; offset += 4) {
     const sa = source[offset + 3];
@@ -83,11 +118,27 @@ function compare(source, result) {
     if (sa || ra) foreground++;
     if (!error) exact++;
     total += error;
-    errors[offset / 4] = Math.round(error / (6 * 255));
+    const i = offset / 4;
+    const weight = weights[i];
+    if (weight) {
+      const nx = i % width + step < width ? i + step : i;
+      const ny = i + step * width < light.length ? i + step * width : i;
+      const delta = light[i] - resultLight[i];
+      detailContrast += weight * (Math.abs(light[nx] - resultLight[nx] - delta)
+        + Math.abs(light[ny] - resultLight[ny] - delta));
+      detailColor += weight * error;
+      weightSum += weight;
+    }
+    errors[i] = Math.round(error / (6 * 255));
   }
-  const maxPixelError = 6 * 255 * 255;
+  const global = total / (errors.length * maxPixelError);
+  const detail = weightSum
+    ? 0.82 * detailColor / (weightSum * maxPixelError)
+      + 0.18 * detailContrast / (weightSum * 4 * 255)
+    : global;
   return {
-    global: total / (errors.length * maxPixelError),
+    global,
+    detail,
     subject: foreground ? total / (foreground * maxPixelError) : 0,
     exact: exact / errors.length,
     errors,
@@ -120,6 +171,7 @@ function showBest(current) {
   $('pixel-count').textContent = integer.format(width * height);
   $('global-error').textContent = percent.format(best.score.global);
   $('subject-error').textContent = percent.format(best.score.subject);
+  $('detail-error').textContent = percent.format(best.score.detail);
   $('exact').textContent = percent.format(best.score.exact);
   $('metrics').hidden = false;
   if (!$('difference').hidden) showHeatmap(best.score.errors, width, height);
@@ -135,11 +187,12 @@ async function evaluate(current, svg) {
     context.clearRect(0, 0, current.width, current.height);
     context.drawImage(bitmap, 0, 0, current.width, current.height);
     const pixels = context.getImageData(0, 0, current.width, current.height).data;
-    const score = compare(current.source, pixels);
-    if (!current.best || score.global < current.best.score.global
-      || (score.global === current.best.score.global && svg.length < current.best.svg.length)) {
+    const score = compare(current.source, pixels, current.detail);
+    const rank = current.tiles === 1 ? 0.6 * score.global + 0.4 * score.detail : score.global;
+    if (!current.best || rank < current.best.rank
+      || (rank === current.best.rank && svg.length < current.best.svg.length)) {
       if (current.best) URL.revokeObjectURL(current.best.url);
-      current.best = { url, svg, score };
+      current.best = { url, svg, score, rank };
       retained = true;
       showBest(current);
     }
@@ -154,6 +207,7 @@ function finish(current, message) {
   current.worker = null;
   current.rendering = null;
   current.source = null;
+  current.detail = null;
   stop.hidden = true;
   if (current.best) {
     download.href = current.best.url;
@@ -232,6 +286,7 @@ async function load(file) {
     context.drawImage(image, 0, 0);
     current.source = context.getImageData(0, 0, width, height).data;
     context.canvas.width = 1;
+    current.detail = prepareDetail(current.source, width, height);
     current.rendering = canvasFor(width, height);
     $('original').src = current.originalUrl;
     $('dimensions').textContent = `${integer.format(width)} × ${integer.format(height)}`;
