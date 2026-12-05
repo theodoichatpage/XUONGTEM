@@ -1,10 +1,11 @@
 /* global ImageTracer */
 importScripts('./imagetracer_v1.2.6.js');
 
+const underpaintPreset = { colors: 11, tolerance: 0.72, omit: 7, width: 0.68 };
 const presets = [
   { colors: 20, tolerance: 0.95, omit: 22, width: 0.52 },
-  { colors: 32, tolerance: 0.55, omit: 17, width: 0.55 },
-  { colors: 44, tolerance: 0.30, omit: 13, width: 0.60 },
+  { colors: 32, tolerance: 0.55, omit: 12, width: 0.55 },
+  { colors: 44, tolerance: 0.30, omit: 8, width: 0.54 },
 ];
 
 function bands(occupied, minimumGap) {
@@ -157,8 +158,7 @@ function compactPaths(svg) {
   return result.join('');
 }
 
-function vectorGroup(tile, patch, preset, index) {
-  const { colors, tolerance, omit, width } = preset;
+function tracePatch(patch, { colors, tolerance, omit, width }) {
   const svg = ImageTracer.imagedataToSVG(patch, {
     pal: paletteFor(patch.data, colors),
     colorquantcycles: 4,
@@ -170,7 +170,10 @@ function vectorGroup(tile, patch, preset, index) {
     roundcoords: 1,
     strokewidth: width,
   });
-  const paths = compactPaths(svg);
+  return compactPaths(svg);
+}
+
+function vectorGroup(tile, patch, paths, index) {
   const scaleX = Number((tile.width / patch.width).toFixed(7));
   const scaleY = Number((tile.height / patch.height).toFixed(7));
   return `<g id="vung-${index + 1}" transform="translate(${tile.x} ${tile.y}) scale(${scaleX} ${scaleY})">${paths}</g>`;
@@ -181,9 +184,14 @@ self.onmessage = ({ data: { width, height, pixels } }) => {
     const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
     const tiles = findTiles(image);
     const patches = tiles.map(tile => preparePatch(makePatch(image, tile)));
+    // Coarse paint below the detail layer fills seams between adjacent colors.
     self.postMessage({ type: 'start', tiles: tiles.length, candidates: presets.length });
+    const underpaint = patches.map(patch => tracePatch(patch, underpaintPreset));
     for (const [index, preset] of presets.entries()) {
-      const groups = tiles.map((tile, n) => vectorGroup(tile, patches[n], preset, n));
+      const groups = tiles.map((tile, n) => {
+        const patch = patches[n];
+        return vectorGroup(tile, patch, underpaint[n] + tracePatch(patch, preset), n);
+      });
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" overflow="hidden">\n`
         + groups.join('\n') + '\n</svg>\n';
       self.postMessage({ type: 'candidate', index: index + 1, svg });
