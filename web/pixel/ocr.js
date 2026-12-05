@@ -92,7 +92,19 @@ async function locateLines(worker, image, width, height) {
   return lines.sort((a, b) => b.confidence - a.confidence).slice(0, 10).sort((a, b) => a.top - b.top);
 }
 
-export async function checkText(inputUrl, outputUrl, width, height, active) {
+async function checkLines(worker, image, references, active) {
+  const checked = [];
+  for (const row of references) {
+    if (!active()) break;
+    const result = await worker.recognize(renderArea(image, row.bounds, 1600, { gray: true, pad: 20 }).canvas);
+    const output = result.data.text.trim();
+    checked.push({ ...row, result: output,
+      matched: result.data.confidence >= 55 && asKey(row.original) === asKey(output) });
+  }
+  return checked;
+}
+
+export async function checkText(inputUrl, outputUrl, width, height, active, repair) {
   const [original, output, engine] = await Promise.all([
     getImage(inputUrl), getImage(outputUrl), import(assets + '/tesseract.esm.min.js'),
   ]);
@@ -107,7 +119,7 @@ export async function checkText(inputUrl, outputUrl, width, height, active) {
   try {
     const rows = await locateLines(worker, original, width, height);
     await worker.setParameters({ tessedit_pageseg_mode: '7' });
-    const checked = [];
+    const references = [];
     for (const row of rows) {
       if (!active()) break;
       const padding = Math.max(3, Math.round((row.bottom - row.top) * 0.28));
@@ -119,13 +131,62 @@ export async function checkText(inputUrl, outputUrl, width, height, active) {
       const base = await worker.recognize(renderArea(original, bounds, 1600, processing).canvas);
       const baseReading = base.data.confidence >= row.confidence - 5 && asKey(base.data.text)
         ? base.data.text.trim() : row.text;
-      const result = await worker.recognize(renderArea(output, bounds, 1600, processing).canvas);
-      const outputReading = result.data.text.trim();
-      checked.push({ original: baseReading, result: outputReading,
-        matched: result.data.confidence >= 55 && asKey(baseReading) === asKey(outputReading) });
+      references.push({ original: baseReading, bounds });
     }
-    return checked;
+    const checked = await checkLines(worker, output, references, active);
+    const failed = checked.filter(row => !row.matched);
+    if (!active() || !failed.length) return checked;
+    const revisedUrl = await repair(failed.map(row => row.bounds));
+    if (!revisedUrl || !active()) return checked;
+    return await checkLines(worker, await getImage(revisedUrl), references, active);
   } finally {
     await worker.terminate();
   }
+}
+
+export function restoreTextPaths(svg, source, width, height, bounds) {
+  const colorPaths = new Map();
+  let budget = 60000;
+
+  for (const area of bounds) {
+    const x = Math.max(0, area.x - 2);
+    const y = Math.max(0, area.y - 2);
+    const right = Math.min(width, area.x + area.width + 2);
+    const bottom = Math.min(height, area.y + area.height + 2);
+    const size = (right - x) * (bottom - y);
+    if (size > budget || size < 1) continue;
+
+    let opaque = true;
+    for (let row = y; row < bottom && opaque; row++) {
+      for (let i = (row * width + x) * 4 + 3; i < (row * width + right) * 4; i += 4) {
+        if (source[i] !== 255) { opaque = false; break; }
+      }
+    }
+    if (!opaque) continue;
+    budget -= size;
+
+    // Merge horizontal runs of identical pixels into one editable path per color.
+    for (let row = y; row < bottom; row++) {
+      let col = x;
+      while (col < right) {
+        let offset = (row * width + col) * 4;
+        const r = source[offset], g = source[offset + 1], b = source[offset + 2];
+        let end = col + 1;
+        for (offset += 4; end < right && source[offset] === r && source[offset + 1] === g
+          && source[offset + 2] === b; offset += 4) end++;
+        const color = (r << 16) | (g << 8) | b;
+        const run = end - col;
+        const path = `M${col} ${row}h${run}v1h-${run}z`;
+        const commands = colorPaths.get(color);
+        if (commands) commands.push(path);
+        else colorPaths.set(color, [path]);
+        col = end;
+      }
+    }
+  }
+
+  if (!colorPaths.size) return null;
+  const paths = Array.from(colorPaths, ([color, commands]) =>
+    `<path fill="#${color.toString(16).padStart(6, '0')}" d="${commands.join('')}"/>`);
+  return svg.replace(/<\/svg>\s*$/, `<g id="net-chu-goc">${paths.join('')}</g>\n</svg>\n`);
 }

@@ -1,4 +1,4 @@
-import { checkText } from './ocr.js';
+import { checkText, restoreTextPaths } from './ocr.js';
 
 const $ = id => document.getElementById(id);
 const fileInput = $('file');
@@ -282,7 +282,14 @@ async function complete(current) {
   let rows = null;
   try {
     rows = await Promise.race([
-      checkText(current.originalUrl, current.best.url, current.width, current.height, active),
+      checkText(current.originalUrl, current.best.url, current.width, current.height, active, async bounds => {
+        const previous = current.best;
+        const svg = restoreTextPaths(previous.svg, current.source, current.width, current.height, bounds);
+        if (!svg) return null;
+        showPhase(2, 'Đang giữ lại nét chữ từ ảnh gốc và kiểm tra lần hai…');
+        await checkCandidate(current, svg, previous.score.global);
+        return current.best !== previous ? current.best.url : null;
+      }),
       new Promise(resolve => {
         timer = setTimeout(() => { expired = true; resolve(null); }, 40000);
       }),
