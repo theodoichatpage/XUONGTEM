@@ -264,7 +264,7 @@ export function restoreTextPaths(svg, source, width, height, bounds, layerId = '
 }
 
 function ink(r, g, b, red) {
-  return red ? r - Math.max(g, b) - 45 : 151 - (0.2126 * r + 0.7152 * g + 0.0722 * b);
+  return red ? r - Math.max(g, b) - 0.6 * Math.abs(g - b) - 63 : 135 - (0.2126 * r + 0.7152 * g + 0.0722 * b);
 }
 
 function boundsIntersect(a, b) {
@@ -284,12 +284,13 @@ function preservesGlyphShape(original, result, row) {
     if (first || second) total++;
     if (first && second) overlap++;
   }
-  return total > 0 && overlap / total >= 0.82;
+  return total > 0 && overlap / total >= 0.76;
 }
 
 function smoothRow(source, sourceWidth, row) {
   const { x, y, width, height } = row.bounds;
   if (width * height > 18000 || height < 12 || row.shortCode || !row.matched) return '';
+  const red = row.red;
   const patch = new ImageData(width, height);
   const edge = [[], [], []];
   const fill = [0, 0, 0];
@@ -299,9 +300,9 @@ function smoothRow(source, sourceWidth, row) {
       const src = ((y + iy) * sourceWidth + x + ix) * 4;
       if (source[src + 3] !== 255) return '';
       const r = source[src], g = source[src + 1], b = source[src + 2];
-      const strength = ink(r, g, b, row.red);
+      const strength = ink(r, g, b, red);
       const boundary = !ix || !iy || ix === width - 1 || iy === height - 1;
-      if (boundary && strength < -12) {
+      if (boundary && strength < -12 && Math.min(r, g, b) >= 190) {
         edge[0].push(r);
         edge[1].push(g);
         edge[2].push(b);
@@ -318,12 +319,12 @@ function smoothRow(source, sourceWidth, row) {
       patch.data[offset + 3] = 255;
     }
   }
-  if (edge[0].length < (width + height) * 1.3 || dark < 14) return '';
+  if (edge[0].length < (width + height) * 0.9 || dark < 14) return '';
   const paper = edge.map(values => {
     values.sort((a, b) => a - b);
     return values[Math.floor(values.length / 2)];
   });
-  if (edge.some(values => values[Math.floor(values.length * 0.9)] - values[Math.floor(values.length * 0.1)] > 32)) return '';
+  if (edge.some(values => values[Math.floor(values.length * 0.9)] - values[Math.floor(values.length * 0.1)] > 64)) return '';
   const maskCanvas = new OffscreenCanvas(width, height);
   maskCanvas.getContext('2d').putImageData(patch, 0, 0);
   const scale = 3;
@@ -337,13 +338,13 @@ function smoothRow(source, sourceWidth, row) {
   const color = fill.map(value => Math.round(value / dark)).join(',');
   const options = {
     pal: [{ r: 0, g: 0, b: 0, a: 255 }, { r: 255, g: 255, b: 255, a: 255 }],
-    colorquantcycles: 1, ltres: 0.8, qtres: 0.6, pathomit: 3, roundcoords: 2,
+    colorquantcycles: 1, ltres: 0.8, qtres: 0.6, pathomit: 3, roundcoords: -1,
     strokewidth: 0, scale: 1 / scale, rightangleenhance: true,
   };
   const tracer = self.ImageTracer;
   const traced = tracer.imagedataToTracedata(bitmap, options);
-  const contours = traced.layers[0].map((_, index) =>
-    tracer.svgpathstring(traced, 0, index, options)).join('').replaceAll('rgb(0,0,0)', `rgb(${color})`);
+  const contours = traced.layers[0].map((shape, index) =>
+    shape.isholepath ? '' : tracer.svgpathstring(traced, 0, index, options)).join('').replaceAll('rgb(0,0,0)', `rgb(${color})`);
   if (!contours) return '';
   return `<g transform="translate(${x} ${y})"><rect width="${width}" height="${height}" fill="rgb(${paper})"/>${contours}</g>`;
 }
