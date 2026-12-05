@@ -9,14 +9,50 @@
     * { box-sizing: border-box; }
     body {
       display: grid;
-      grid-template-rows: minmax(0, 1fr) auto;
-      height: 100vh;
-      height: 100dvh;
+      grid-template-rows: auto minmax(18rem, 1fr) auto;
+      min-height: 100vh;
+      min-height: 100dvh;
       margin: 0;
       color: #243048;
       background: #fff;
       font: 13px/1.5 system-ui, sans-serif;
     }
+    .site-header {
+      padding: 9px clamp(12px, 3vw, 28px);
+      border-bottom: 1px solid #e3e8ef;
+      background: #f7f9fc;
+    }
+    .toolbar, .brand {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 16px;
+    }
+    .toolbar { justify-content: space-between; }
+    h1 {
+      margin: 0;
+      color: #14233c;
+      font-size: 18px;
+      line-height: 1.3;
+    }
+    .space-link {
+      display: inline-block;
+      padding: 5px 11px;
+      border: 1px solid #254d83;
+      border-radius: 6px;
+      background: #fff;
+      font-weight: 650;
+      text-decoration: none;
+    }
+    .space-link:hover { background: #e9f0f9; }
+    details { margin-top: 4px; }
+    summary {
+      width: fit-content;
+      color: #254d83;
+      cursor: pointer;
+    }
+    details ol { margin: 6px 0; padding-left: 24px; }
+    details p { margin: 5px 0 0; max-width: 80ch; }
     iframe { display: block; width: 100%; height: 100%; border: 0; }
     footer {
       display: flex;
@@ -28,10 +64,29 @@
       background: #f7f9fc;
     }
     a { color: #254d83; text-underline-offset: 2px; }
-    a:focus-visible { outline: 2px solid #254d83; outline-offset: 2px; }
+    a:focus-visible, summary:focus-visible { outline: 2px solid #254d83; outline-offset: 2px; }
   </style>
 </head>
 <body>
+  <header class="site-header">
+    <div class="toolbar">
+      <div class="brand">
+        <h1>Xưởng Tem</h1>
+        <span>Chuyển ảnh tem, logo và hình minh họa thành SVG</span>
+      </div>
+      <a class="space-link" href="https://huggingface.co/spaces/akhaliq/Unlimited-SVG-ZeroGPU" target="_blank" rel="noopener noreferrer">Mở trên Hugging Face ↗</a>
+    </div>
+    <details>
+      <summary>Ảnh mẫu và cách tải SVG</summary>
+      <ol>
+        <li>Thả ảnh vào khung hoặc chọn <strong>Try the sample image</strong>.</li>
+        <li>Bấm <strong>Vectorize</strong> để tạo SVG.</li>
+        <li>Dùng <strong>Preview</strong> để xem hình và <strong>Code</strong> để xem mã SVG.</li>
+        <li>Bấm <strong>Download SVG</strong> để tải tệp.</li>
+      </ol>
+      <p>Nếu ZeroGPU báo lỗi 240 giây, hãy mở Space trên Hugging Face, đăng nhập tài khoản miễn phí rồi thử trong tab đó. Hạn mức theo ngày và giới hạn thời lượng mỗi lượt do Space và Hugging Face áp dụng.</p>
+    </details>
+  </header>
   <iframe
     src="https://akhaliq-unlimited-svg-zerogpu.hf.space/"
     title="Unlimited SVG · ZeroGPU Studio"
@@ -39,7 +94,6 @@
     allowfullscreen
   ></iframe>
   <footer>
-    <strong>Xưởng Tem</strong>
     <span>Unlimited SVG · ZeroGPU Studio của akhaliq</span>
     <a href="https://huggingface.co/spaces/akhaliq/Unlimited-SVG-ZeroGPU" target="_blank" rel="noopener noreferrer">Nguồn và quyền tác giả</a>
     <a href="https://akhaliq-unlimited-svg-zerogpu.hf.space/" target="_blank" rel="noopener noreferrer">Mở ứng dụng gốc</a>
