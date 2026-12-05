@@ -22,13 +22,14 @@
       border-bottom: 1px solid #e3e8ef;
       background: #f7f9fc;
     }
-    .toolbar, .brand {
+    .toolbar, .brand, .workspace-links {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 4px 16px;
     }
     .toolbar { justify-content: space-between; }
+    .workspace-links { gap: 6px 8px; }
     h1 {
       margin: 0;
       color: #14233c;
@@ -74,7 +75,10 @@
         <h1>Xưởng Tem</h1>
         <span>Chuyển ảnh tem, logo và hình minh họa thành SVG</span>
       </div>
-      <a class="space-link" href="https://huggingface.co/spaces/akhaliq/Unlimited-SVG-ZeroGPU" target="_blank" rel="noopener noreferrer">Mở trên Hugging Face ↗</a>
+      <nav class="workspace-links" aria-label="Ứng dụng vector hóa">
+        <a class="space-link" href="https://unlimited-svg.github.io/demo/" target="_blank" rel="noopener noreferrer">Mở giao diện Baidu ↗</a>
+        <a class="space-link" href="https://huggingface.co/spaces/akhaliq/Unlimited-SVG-ZeroGPU" target="_blank" rel="noopener noreferrer">Mở trên Hugging Face ↗</a>
+      </nav>
     </div>
     <details>
       <summary>Ảnh mẫu và cách tải SVG</summary>
@@ -84,7 +88,7 @@
         <li>Dùng <strong>Preview</strong> để xem hình và <strong>Code</strong> để xem mã SVG.</li>
         <li>Bấm <strong>Download SVG</strong> để tải tệp.</li>
       </ol>
-      <p>Nếu ZeroGPU báo lỗi 240 giây, hãy mở Space trên Hugging Face, đăng nhập tài khoản miễn phí rồi thử trong tab đó. Hạn mức theo ngày và giới hạn thời lượng mỗi lượt do Space và Hugging Face áp dụng.</p>
+      <p>Nếu ZeroGPU báo lỗi 240 giây trong khung bên dưới, hãy chọn <strong>Mở trên Hugging Face</strong> và thử trong phiên đã đăng nhập. Chọn <strong>Mở giao diện Baidu</strong> để dùng bố cục hai cột với ảnh gốc, Preview và Source.</p>
     </details>
   </header>
   <iframe
