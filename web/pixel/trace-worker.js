@@ -330,7 +330,10 @@ self.onmessage = ({ data: request }) => {
   if (request.type === 'refine') {
     let result = { svgs: [], cells: 0 };
     try {
-      if (refinementImage) result = shadeCorrections(refinementImage, request);
+      if (refinementImage) {
+        result = shadeCorrections(refinementImage, request);
+        if (request.baidu) result.baiduSvgs = shadeCorrections(refinementImage, request.baidu).svgs;
+      }
     } catch {
       // Keep already scored SVGs usable if optional refinement fails.
     } finally {

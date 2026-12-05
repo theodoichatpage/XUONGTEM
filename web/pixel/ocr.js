@@ -5,6 +5,10 @@ function asKey(text) {
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
 }
 
+function readShortCode(text) {
+  return text.trim().replace(/[–—−]/g, '-').replace(/\s+/g, '');
+}
+
 function getImage(url) {
   const image = new Image();
   image.src = url;
@@ -79,6 +83,9 @@ async function locateLines(worker, image, width, height) {
       width: Math.round(width * 0.405), height: Math.round(height * 0.076) },
     { psm: '11', gray: true, x: Math.round(width * 0.07), y: Math.round(height * 0.855),
       width: Math.round(width * 0.87), height: Math.round(height * 0.105) },
+    // Small print codes can disappear in full-page OCR beneath larger red lettering.
+    { psm: '7', gray: true, shortCode: true, x: Math.round(width * 0.83), y: Math.round(height * 0.927),
+      width: Math.round(width * 0.095), height: Math.round(height * 0.035) },
     { psm: '11', x: 0, y: 0, width, height },
   ];
   const lines = [];
@@ -89,7 +96,10 @@ async function locateLines(worker, image, width, height) {
     await worker.setParameters({ tessedit_pageseg_mode: view.psm });
     const { data } = await worker.recognize(rendered.canvas, {}, { text: true, tsv: true });
     for (const line of readLines(data.tsv, view, rendered.scale, rendered.pad)) {
-      if (line.confidence < 60 || asKey(line.text).length < 4 || !/[\p{L}\p{N}]{2}/u.test(line.text)) continue;
+      if (view.shortCode) {
+        if (line.confidence < 45 || !/^\d{1,2}-\d{1,2}$/.test(readShortCode(line.text))) continue;
+        line.shortCode = true;
+      } else if (line.confidence < 60 || asKey(line.text).length < 4 || !/[\p{L}\p{N}]{2}/u.test(line.text)) continue;
       line.red = Boolean(view.red);
       const existing = lines.findIndex(other => similarPosition(line, other));
       if (existing === -1) lines.push(line);
@@ -106,7 +116,8 @@ async function checkLines(worker, image, references, active) {
     const result = await worker.recognize(renderArea(image, row.bounds, 1600, { gray: true, red: row.red, pad: 20 }).canvas);
     const output = result.data.text.trim();
     checked.push({ ...row, result: output,
-      matched: result.data.confidence >= 55 && asKey(row.original) === asKey(output) });
+      matched: row.shortCode ? readShortCode(row.original) === readShortCode(output)
+        : result.data.confidence >= 55 && asKey(row.original) === asKey(output) });
   }
   return checked;
 }
@@ -138,7 +149,8 @@ export async function checkText(inputUrl, outputUrl, width, height, active, repa
       const base = await worker.recognize(renderArea(original, bounds, 1600, processing).canvas);
       const baseReading = base.data.confidence >= row.confidence - 5 && asKey(base.data.text)
         ? base.data.text.trim() : row.text;
-      references.push({ original: baseReading, bounds, red: row.red });
+      references.push({ original: row.shortCode ? readShortCode(row.text) : baseReading,
+        bounds, red: row.red, shortCode: row.shortCode });
     }
     const checked = await checkLines(worker, output, references, active);
     const failed = checked.filter(row => !row.matched);
@@ -151,7 +163,7 @@ export async function checkText(inputUrl, outputUrl, width, height, active, repa
   }
 }
 
-export function restoreTextPaths(svg, source, width, height, bounds) {
+export function restoreTextPaths(svg, source, width, height, bounds, layerId = 'net-chu-goc') {
   const colorPaths = new Map();
   let budget = 60000;
 
@@ -195,5 +207,5 @@ export function restoreTextPaths(svg, source, width, height, bounds) {
   if (!colorPaths.size) return null;
   const paths = Array.from(colorPaths, ([color, commands]) =>
     `<path fill="#${color.toString(16).padStart(6, '0')}" d="${commands.join('')}"/>`);
-  return svg.replace(/<\/svg>\s*$/, `<g id="net-chu-goc">${paths.join('')}</g>\n</svg>\n`);
+  return svg.replace(/<\/svg>\s*$/, `<g id="${layerId}" shape-rendering="crispEdges">${paths.join('')}</g>\n</svg>\n`);
 }
