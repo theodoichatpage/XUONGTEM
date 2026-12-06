@@ -11,6 +11,7 @@
   const result = document.getElementById('resultImage');
   const generate = document.getElementById('generate');
   const download = document.getElementById('download');
+  const statusLine = document.getElementById('statusLine');
   if (!original || !result || !generate || !download) return;
 
   let pending;
@@ -61,15 +62,31 @@
       pending = null;
       return;
     }
-    if (generate.disabled && download.disabled) pending.started = true;
+    const message = statusLine?.textContent.trim() ?? '';
+    if (generate.disabled && download.disabled) {
+      pending.started = true;
+      const phase = /streaming/i.test(message) ? 'drawing' : 'waiting';
+      if (pending.phase !== phase) {
+        pending.phase = phase;
+        send({ type: 'xuongtem:baidu-progress', phase });
+      }
+      return;
+    }
+    if (!pending.started || generate.disabled) return;
     const resultUrl = urlOf(result);
-    if (pending.started && !generate.disabled && !download.disabled
-      && resultUrl && resultUrl !== pending.previousSvgUrl) {
+    if (!download.disabled && resultUrl && resultUrl !== pending.previousSvgUrl) {
       pending.transferring = true;
       void transfer(pending, resultUrl);
+      return;
+    }
+    const httpCode = message.match(/\bHTTP\s+(\d{3})\b/i)?.[1];
+    if (httpCode) {
+      pending = null;
+      send({ type: 'xuongtem:baidu-failed', httpCode: Number(httpCode) });
     }
   });
   for (const target of [generate, download, original, result]) {
     observer.observe(target, { attributes: true, attributeFilter: ['disabled', 'src', 'srcset'] });
   }
+  if (statusLine) observer.observe(statusLine, { childList: true, characterData: true, subtree: true });
 })();

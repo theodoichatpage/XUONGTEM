@@ -61,6 +61,15 @@ window.addEventListener('message', event => {
     return;
   }
   if (origin !== baiduOrigin || !source || source.top !== window || baidu.hidden) return;
+  if (data?.type === 'xuongtem:baidu-progress') {
+    if (data.phase === 'waiting') status.textContent = 'Đang chờ máy chủ Baidu bắt đầu vẽ.';
+    if (data.phase === 'drawing') status.textContent = 'Baidu đang vẽ SVG.';
+  }
+  if (data?.type === 'xuongtem:baidu-failed') {
+    status.textContent = data.httpCode === 524
+      ? 'Máy chủ Baidu hết thời gian phản hồi (HTTP 524). Chưa có SVG để đối chiếu.'
+      : 'Baidu dừng trước khi trả SVG hoàn chỉnh. Xem lỗi trong khung Baidu.';
+  }
   if (data?.type === 'xuongtem:baidu-ready') finishBaidu(data.original, data.svg);
   if (data?.type === 'xuongtem:baidu-read-failed') {
     status.textContent = 'Chưa chuyển được SVG Baidu. Có thể nhập bản nháp đã tải.';
