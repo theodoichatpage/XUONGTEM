@@ -46,11 +46,14 @@
       </div>
       <details id="ai-chat">
         <summary>Dùng ChatGPT ở tab riêng</summary>
+        <p id="ai-chat-input"></p>
         <p>Tải ảnh đối chiếu và sao chép lệnh, rồi gửi cả hai trong ChatGPT. Sao chép JSON trả về và nhập bên dưới.</p>
         <div class="actions">
           <button id="ai-chat-image" type="button">Tải ảnh đối chiếu</button>
           <button id="ai-chat-prompt" type="button">Sao chép lệnh</button>
         </div>
+        <label id="ai-chat-command-label" for="ai-chat-command" hidden>Lệnh đánh giá</label>
+        <textarea id="ai-chat-command" rows="5" cols="45" readonly hidden></textarea>
         <label for="ai-chat-result">Kết quả JSON từ ChatGPT</label>
         <textarea id="ai-chat-result" rows="4" cols="45" spellcheck="false" maxlength="16000"></textarea>
         <button id="ai-chat-apply" type="button">Kiểm tra và thử sửa</button>

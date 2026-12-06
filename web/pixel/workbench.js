@@ -30,6 +30,7 @@ function freeRun(current) {
   if (!current) return;
   current.worker?.terminate();
   current.aiRequest?.abort();
+  if (current.baiduReviewUrl) URL.revokeObjectURL(current.baiduReviewUrl);
   URL.revokeObjectURL(current.originalUrl);
   if (current.best) URL.revokeObjectURL(current.best.url);
   if (current.gridDraftUrl) URL.revokeObjectURL(current.gridDraftUrl);
@@ -58,6 +59,9 @@ function resetView() {
   $('ai-chat-image').disabled = false;
   $('ai-chat-status').textContent = '';
   $('ai-chat-result').value = '';
+  $('ai-chat-command').value = '';
+  $('ai-chat-command').hidden = true;
+  $('ai-chat-command-label').hidden = true;
   $('ai-chat').open = false;
   $('text-audit').hidden = true;
   $('text-audit-lines').replaceChildren();
@@ -542,6 +546,9 @@ function finish(current, message, completed = false) {
 
 async function showAiReview(current) {
   $('ai-review').hidden = false;
+  $('ai-chat-input').textContent = current.baidu
+    ? 'Gói gửi ChatGPT dùng bản SVG Baidu đã nhập. Vùng được báo lỗi sẽ được thử sửa trên bản đang xem.'
+    : 'Gói gửi ChatGPT so sánh ảnh gốc với bản SVG đang xem.';
   $('ai-status').textContent = 'Đang kiểm tra kết nối OpenAI…';
   const available = await reviewAvailable();
   if (run !== current) return;
@@ -553,7 +560,11 @@ async function showAiReview(current) {
 
 function reviewJob(current) {
   if (current.chatJob?.url !== current.best.url) {
-    current.chatJob = { id: crypto.randomUUID(), url: current.best.url };
+    if (current.baidu && !current.baiduReviewUrl) {
+      current.baiduReviewUrl = URL.createObjectURL(new Blob([current.baidu.svg], { type: 'image/svg+xml' }));
+    }
+    current.chatJob = { id: crypto.randomUUID(), url: current.best.url,
+      reviewUrl: current.baiduReviewUrl ?? current.best.url };
   }
   return current.chatJob;
 }
@@ -659,7 +670,7 @@ $('ai-chat-image').addEventListener('click', async () => {
   button.disabled = true;
   try {
     const [original, vector] = await Promise.all([
-      bitmapElement(current.originalUrl), bitmapElement(job.url),
+      bitmapElement(current.originalUrl), bitmapElement(job.reviewUrl),
     ]);
     const png = await makeComparisonPng(original, vector, current.width, current.height);
     if (run !== current || current.best.url !== job.url) return;
@@ -680,11 +691,15 @@ $('ai-chat-image').addEventListener('click', async () => {
 $('ai-chat-prompt').addEventListener('click', async () => {
   const current = run;
   if (!current?.best) return;
+  const command = $('ai-chat-command');
+  command.value = chatReviewPrompt(reviewJob(current).id);
+  command.hidden = false;
+  $('ai-chat-command-label').hidden = false;
   try {
-    await navigator.clipboard.writeText(chatReviewPrompt(reviewJob(current).id));
+    await navigator.clipboard.writeText(command.value);
     if (run === current) $('ai-chat-status').textContent = 'Đã sao chép lệnh đánh giá.';
   } catch {
-    if (run === current) $('ai-chat-status').textContent = 'Không sao chép được lệnh đánh giá.';
+    if (run === current) $('ai-chat-status').textContent = 'Hãy chọn và sao chép lệnh trong ô bên trên.';
   }
 });
 
