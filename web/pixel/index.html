@@ -16,6 +16,11 @@
   <main>
     <div class="actions">
       <label class="upload">Tải ảnh<input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif"></label>
+      <label for="trace-mode">Kiểu SVG</label>
+      <select id="trace-mode">
+        <option value="detail">Giữ chi tiết</option>
+        <option value="light">SVG nhẹ</option>
+      </select>
       <label class="upload" id="baidu-picker" hidden>Đối chiếu SVG Baidu<input id="baidu-file" type="file" accept=".svg,image/svg+xml"></label>
       <button id="stop" type="button" hidden>Dừng</button>
       <a id="download" class="download" hidden>Tải SVG</a>
@@ -48,7 +53,7 @@
         </div>
         <div class="canvas checker" id="preview">
           <span id="draft" class="draft" hidden>Bản xem trước tạm</span>
-          <img id="vector" alt="Bản SVG có sai lệch thấp nhất" hidden>
+          <img id="vector" alt="Kết quả vector SVG" hidden>
           <span id="placeholder">Chưa có SVG</span>
         </div>
         <div class="canvas checker" id="difference" hidden>
@@ -58,6 +63,7 @@
       </section>
     </div>
     <dl id="metrics" hidden>
+      <div><dt>Dung lượng SVG</dt><dd id="svg-size"></dd></div>
       <div><dt>Số pixel đã so</dt><dd id="pixel-count"></dd></div>
       <div><dt>Sai lệch toàn ảnh</dt><dd id="global-error"></dd></div>
       <div><dt>Sai lệch vùng có hình</dt><dd id="subject-error"></dd></div>

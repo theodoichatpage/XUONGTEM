@@ -2,6 +2,7 @@ import { checkText, restoreTextPaths, smoothTextPaths } from './ocr.js';
 
 const $ = id => document.getElementById(id);
 const fileInput = $('file');
+const traceMode = $('trace-mode');
 const baiduInput = $('baidu-file');
 const status = $('status');
 const download = $('download');
@@ -247,6 +248,7 @@ function showBest(current) {
   $('placeholder').hidden = true;
   $('source').textContent = best.svg;
   for (const button of views.slice(1)) button.disabled = false;
+  $('svg-size').textContent = integer.format(best.bytes) + ' byte';
   $('pixel-count').textContent = integer.format(width * height);
   $('global-error').textContent = percent.format(best.score.global);
   $('subject-error').textContent = percent.format(best.score.subject);
@@ -258,7 +260,8 @@ function showBest(current) {
 }
 
 async function scoreSvg(current, svg) {
-  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  const file = new Blob([svg], { type: 'image/svg+xml' });
+  const url = URL.createObjectURL(file);
   try {
     const bitmap = await bitmapElement(url);
     if (run !== current || current.stopped) {
@@ -271,7 +274,7 @@ async function scoreSvg(current, svg) {
     const pixels = context.getImageData(0, 0, current.width, current.height).data;
     const score = compare(current.source, pixels, current.detail);
     const rank = current.tiles === 1 ? 0.55 * score.global + 0.35 * score.detail + 0.10 * score.missingEdges : score.global;
-    return { url, svg, score, rank };
+    return { url, svg, score, rank, bytes: file.size };
   } catch (error) {
     URL.revokeObjectURL(url);
     throw error;
@@ -292,6 +295,10 @@ function better(candidate, previous) {
 async function evaluate(current, svg, maximumGlobal = Infinity) {
   const candidate = await scoreSvg(current, svg);
   if (!candidate) return;
+  if (current.light) {
+    const { global, detail, missingEdges } = candidate.score;
+    current.lightOptions.push({ svg, bytes: candidate.bytes, global, detail, missingEdges });
+  }
   if (candidate.score.global <= maximumGlobal && better(candidate, current.best)) setBest(current, candidate);
   else URL.revokeObjectURL(candidate.url);
 }
@@ -566,13 +573,35 @@ function fineDetailAreas(current) {
     .slice(0, Math.min(120, Math.floor(width * height * 0.06 / ((size + 4) ** 2))));
 }
 
+async function selectLightweight(current) {
+  const best = current.best;
+  const chosen = current.lightOptions.reduce((selected, option) => {
+    if (option.bytes >= selected.bytes || option.global > best.score.global + 0.008
+      || option.detail > best.score.detail + 0.015 || option.missingEdges > best.score.missingEdges + 0.025) return selected;
+    return option;
+  }, best);
+  current.lightOptions = [];
+  if (chosen === best) return;
+  try {
+    const candidate = await scoreSvg(current, chosen.svg);
+    if (candidate) setBest(current, candidate);
+  } catch {
+    // Preserve the already validated export.
+  }
+}
+
 async function complete(current) {
   if (!current.best) {
     finish(current, 'Không có bản SVG hiển thị được để so sánh.');
     return;
   }
-  showPhase(2, 'Đang phục hồi các nét nhỏ sai lệch nhiều…');
-  const areas = fineDetailAreas(current);
+  if (current.light) {
+    showPhase(2, 'Đang chọn bản nhẹ dựa trên dung lượng và mức giữ nét…');
+    await selectLightweight(current);
+  } else {
+    showPhase(2, 'Đang phục hồi các nét nhỏ sai lệch nhiều…');
+  }
+  const areas = current.light ? [] : fineDetailAreas(current);
   if (areas.length) {
     const previous = current.best;
     const sharper = restoreTextPaths(previous.svg, current.source, current.width, current.height, areas, 'net-manh-goc');
@@ -588,6 +617,7 @@ async function complete(current) {
   try {
     rows = await Promise.race([
       checkText(current.originalUrl, current.best.url, current.width, current.height, active, async bounds => {
+        if (current.light) return null;
         const previous = current.best;
         const svg = restoreTextPaths(previous.svg, current.source, current.width, current.height, bounds);
         if (!svg) return null;
@@ -595,6 +625,7 @@ async function complete(current) {
         await checkCandidate(current, svg, previous.score.global);
         return current.best !== previous ? current.best.url : null;
       }, async row => {
+        if (current.light) return null;
         const previous = current.best;
         const svg = smoothTextPaths(previous.svg, current.source, current.width, current.height, row);
         if (!svg) return null;
@@ -630,6 +661,10 @@ async function complete(current) {
   if (run !== current || current.stopped) return;
   showTextAudit(rows);
   current.textNeedsReview = !rows?.length || rows.some(row => !row.matched);
+  if (current.light) {
+    finish(current, `Đã chọn SVG nhẹ trong ${current.checked} bản đã đối chiếu.`, true);
+    return;
+  }
   const cells = current.cells ? ` Đã đối chiếu ${current.cells} ô.` : '';
   const grid = current.best.svg.includes('id="luoi-svg"') ? ' Bản được chọn dựng theo lưới.' : '';
   if (current.baidu || current.baiduError) {
@@ -727,10 +762,12 @@ async function load(file, baiduFile = null) {
     status.textContent = 'Ảnh vượt quá 32 MB.';
     return;
   }
+  const light = traceMode.value === 'light';
   const current = {
+    light, lightOptions: [],
     originalUrl: URL.createObjectURL(file),
-    file, baiduFile, baiduSvgs: [],
-    name: file.name.replace(/\.[^.]+$/, '') + '.svg',
+    file, baiduFile: light ? null : baiduFile, baiduSvgs: [],
+    name: file.name.replace(/\.[^.]+$/, '') + (light ? '-nhe.svg' : '.svg'),
     source: null, rendering: null, best: null, worker: null, stopped: false, checked: 0,
   };
   run = current;
@@ -753,12 +790,12 @@ async function load(file, baiduFile = null) {
     $('original').src = current.originalUrl;
     $('dimensions').textContent = `${integer.format(width)} × ${integer.format(height)}`;
     redisplayOriginal(true);
-    $('baidu-picker').hidden = false;
+    $('baidu-picker').hidden = light;
     current.worker = new Worker(new URL('./trace-worker.js', import.meta.url));
     monitor(current);
     stop.hidden = false;
     const pixels = current.source.slice().buffer;
-    current.worker.postMessage({ width, height, pixels }, [pixels]);
+    current.worker.postMessage({ width, height, pixels, light }, [pixels]);
   } catch (error) {
     finish(current, error.message || 'Không thể đọc ảnh này.');
   }
@@ -777,6 +814,9 @@ fileInput.addEventListener('change', () => {
   const file = fileInput.files[0];
   fileInput.value = '';
   load(file);
+});
+traceMode.addEventListener('change', () => {
+  if (run?.file) load(run.file, run.baiduFile);
 });
 baiduInput.addEventListener('change', () => {
   const [svg] = baiduInput.files;

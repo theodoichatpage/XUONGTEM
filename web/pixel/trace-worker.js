@@ -12,6 +12,14 @@ const presets = [
   { colors: 44, tolerance: 0.30, omit: 8, width: 0.54 },
 ];
 
+const lightPresets = [
+  { colors: 10, tolerance: 2.2, omit: 14, width: 0.65, blur: 1 },
+  { colors: 16, tolerance: 1.45, omit: 10, width: 0.65, blur: 1 },
+  { colors: 24, tolerance: 0.85, omit: 7, width: 0.6, rareColors: true },
+  { colors: 36, tolerance: 0.55, omit: 4, width: 0.6, rareColors: true },
+];
+const lightPixelBudget = 250000;
+
 function bands(occupied, minimumGap) {
   const spans = [];
   let first = -1;
@@ -343,13 +351,13 @@ self.onmessage = ({ data: request }) => {
     }
     return;
   }
-  const { width, height, pixels } = request;
+  const { width, height, pixels, light } = request;
   try {
     const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
     const tiles = findTiles(image);
-    const choices = tiles.length === 1 ? [...presets, finePreset, shadePreset] : presets;
-    if (tiles.length === 1 && width * height <= contourPreset.pixelBudget) choices.push(contourPreset);
-    const useGrid = tiles.length === 1 && width * height <= 1800000 && Math.min(width, height) >= 56;
+    const choices = light ? lightPresets : tiles.length === 1 ? [...presets, finePreset, shadePreset] : presets;
+    if (!light && tiles.length === 1 && width * height <= contourPreset.pixelBudget) choices.push(contourPreset);
+    const useGrid = !light && tiles.length === 1 && width * height <= 1800000 && Math.min(width, height) >= 56;
     let candidateIndex = 0;
     self.postMessage({ type: 'start', tiles: tiles.length, candidates: choices.length + Number(useGrid),
       gridStep: useGrid ? gridStep(width, height) : 0 });
@@ -358,7 +366,7 @@ self.onmessage = ({ data: request }) => {
       self.postMessage({ type: 'candidate', index: ++candidateIndex, svg });
     }
 
-    const patches = tiles.map(tile => preparePatch(makePatch(image, tile, standardPixelBudget)));
+    const patches = tiles.map(tile => preparePatch(makePatch(image, tile, light ? lightPixelBudget : standardPixelBudget)));
     // Coarse paint below the detail layer fills seams between adjacent colors.
     const underpaint = patches.map(patch => tracePatch(patch, underpaintPreset));
     let larger;
@@ -377,7 +385,7 @@ self.onmessage = ({ data: request }) => {
       const svg = svgDocument(width, height, groups.join('\n'));
       self.postMessage({ type: 'candidate', index: ++candidateIndex, svg });
     }
-    const canRefine = tiles.length === 1 && width * height <= 1800000;
+    const canRefine = !light && tiles.length === 1 && width * height <= 1800000;
     refinementImage = canRefine ? image : null;
     self.postMessage({ type: 'done', canRefine });
   } catch {
