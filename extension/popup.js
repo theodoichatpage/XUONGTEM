@@ -46,3 +46,21 @@ document.querySelector('#import').addEventListener('click', async () => {
     status.textContent = 'Không đọc được Clipboard. Có thể dán JSON trực tiếp trên Xưởng Tem.';
   }
 });
+
+async function showUpdateStatus() {
+  const label = document.querySelector('#extension-version');
+  const current = chrome.runtime.getManifest().version;
+  label.textContent = 'Phiên bản ' + current;
+  try {
+    const result = await chrome.runtime.sendMessage({ type: 'xuongtem:check-version' });
+    if (!result || result.error) return;
+    if (result.hasUpdate) {
+      label.textContent += ' · Có bản ' + result.latest;
+      document.querySelector('#extension-update').hidden = false;
+    }
+  } catch {
+    // The extension's main actions still work if the update check is unavailable.
+  }
+}
+
+void showUpdateStatus();

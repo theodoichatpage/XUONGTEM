@@ -21,6 +21,28 @@
           "value": "nosniff"
         }
       ]
+    },
+    {
+      "source": "/extension-version.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/extension-latest.zip",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        },
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"Xuong-Tem-Extension-Chrome.zip\""
+        }
+      ]
     }
   ]
 }
