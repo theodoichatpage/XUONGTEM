@@ -26,18 +26,14 @@
       <a id="download" class="download" hidden>Tải SVG</a>
     </div>
     <ol id="steps" class="steps" aria-label="Tiến độ tạo SVG" hidden>
-      <li data-step>Phân tích ảnh</li>
+      <li data-step>Đọc ảnh gốc</li>
       <li data-step>Phác thảo SVG</li>
-      <li data-step>Kiểm tra và hoàn thiện</li>
+      <li data-step>So pixel và kiểm tra chữ</li>
     </ol>
     <p id="status" role="status">Chọn ảnh để Xưởng Tem tự tạo và đối chiếu SVG.</p>
-    <section id="text-audit" class="text-audit" aria-labelledby="text-audit-title" hidden>
-      <h2 id="text-audit-title">Đối chiếu chữ tiếng Việt</h2>
-      <p id="text-audit-summary"></p>
-      <ul id="text-audit-lines"></ul>
-    </section>
     <section id="ai-review" class="text-audit" aria-labelledby="ai-title" hidden>
-      <h2 id="ai-title">Đánh giá và chỉnh sửa bằng AI</h2>
+      <h2 id="ai-title">ChatGPT phân tích ảnh</h2>
+      <p id="ai-stage" role="status"><strong>Chưa phân tích bằng ChatGPT.</strong> Kết quả bên dưới là bản So khớp pixel.</p>
       <p id="ai-status" role="status"></p>
       <div id="ai-controls" class="actions" hidden>
         <label for="ai-token">Mã truy cập AI</label>
@@ -47,19 +43,24 @@
       <details id="ai-chat">
         <summary>Dùng ChatGPT ở tab riêng</summary>
         <p id="ai-chat-input"></p>
-        <p>Tải ảnh đối chiếu và sao chép lệnh, rồi gửi cả hai trong ChatGPT. Sao chép JSON trả về và nhập bên dưới.</p>
+        <p>Chuẩn bị ảnh và lệnh bằng nút bên dưới. Gửi cả hai trong ChatGPT, rồi sao chép JSON trả về Xưởng Tem.</p>
         <div class="actions">
-          <button id="ai-chat-image" type="button">Tải ảnh đối chiếu</button>
-          <button id="ai-chat-prompt" type="button">Sao chép lệnh</button>
+          <button id="ai-chat-image" type="button">Tải ảnh và sao chép lệnh</button>
+          <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Mở ChatGPT</a>
         </div>
         <label id="ai-chat-command-label" for="ai-chat-command" hidden>Lệnh đánh giá</label>
         <textarea id="ai-chat-command" rows="5" cols="45" readonly hidden></textarea>
         <label for="ai-chat-result">Kết quả JSON từ ChatGPT</label>
         <textarea id="ai-chat-result" rows="4" cols="45" spellcheck="false" maxlength="16000"></textarea>
-        <button id="ai-chat-apply" type="button">Kiểm tra và thử sửa</button>
+        <button id="ai-chat-apply" type="button">Nhập nhận xét và thử sửa SVG</button>
         <p id="ai-chat-status" role="status"></p>
       </details>
       <ul id="ai-regions"></ul>
+    </section>
+    <section id="text-audit" class="text-audit" aria-labelledby="text-audit-title" hidden>
+      <h2 id="text-audit-title">Đối chiếu chữ tiếng Việt</h2>
+      <p id="text-audit-summary"></p>
+      <ul id="text-audit-lines"></ul>
     </section>
     <div class="columns">
       <section aria-labelledby="original-heading">

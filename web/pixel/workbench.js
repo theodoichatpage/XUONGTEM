@@ -546,6 +546,8 @@ function finish(current, message, completed = false) {
 
 async function showAiReview(current) {
   $('ai-review').hidden = false;
+  $('ai-chat').open = true;
+  $('ai-stage').textContent = 'Chưa phân tích bằng ChatGPT. Kết quả bên dưới là bản So khớp pixel.';
   $('ai-chat-input').textContent = current.baidu
     ? 'Gói gửi ChatGPT dùng bản SVG Baidu đã nhập. Vùng được báo lỗi sẽ được thử sửa trên bản đang xem.'
     : 'Gói gửi ChatGPT so sánh ảnh gốc với bản SVG đang xem.';
@@ -555,7 +557,7 @@ async function showAiReview(current) {
   $('ai-controls').hidden = !available;
   $('ai-status').textContent = available
     ? 'AI xem ảnh gốc và bản SVG. Xưởng Tem thử sửa từng vùng rồi đo lại sai lệch.'
-    : 'Có thể dùng ChatGPT ở tab riêng bằng tài khoản hiện có.';
+    : '';
 }
 
 function reviewJob(current) {
@@ -587,6 +589,7 @@ async function openReview(current, message, getReport) {
     if (!active()) return;
     const report = await getReport(original, vector, width, height, controller.signal);
     if (!active()) return;
+    $('ai-stage').textContent = 'Đã nhận phân tích ChatGPT · Đang kiểm tra các vùng được đề xuất.';
     message.textContent = report.summary;
     current.rendering = canvasFor(width, height);
     current.rendering.drawImage(original, 0, 0, width, height);
@@ -631,9 +634,13 @@ async function openReview(current, message, getReport) {
       $('text-audit').hidden = true;
     }
 
-    message.textContent = `${report.summary} Đã áp dụng ${repaired}/${report.regions.length} vùng sau đối chiếu.`;
+    $('ai-stage').textContent = `Đã nhận phân tích ChatGPT · Áp dụng ${repaired}/${report.regions.length} vùng sau đối chiếu.`;
+    message.textContent = report.summary;
   } catch (error) {
-    if (active()) message.textContent = error.message || 'Không thể đánh giá bằng AI lúc này.';
+    if (active()) {
+      $('ai-stage').textContent = 'Chưa hoàn tất bước phân tích và sửa bằng ChatGPT.';
+      message.textContent = error.message || 'Không thể đánh giá bằng AI lúc này.';
+    }
   } finally {
     current.aiRequest = null;
     current.rendering = null;
@@ -656,6 +663,7 @@ async function reviewCurrent(current) {
   }
   const message = $('ai-status');
   message.textContent = 'Đang gửi hai ảnh và chờ AI đánh giá…';
+  $('ai-stage').textContent = 'Đang chờ ChatGPT phân tích ảnh…';
   await openReview(current, message, (original, vector, width, height, signal) =>
     requestReview(original, vector, width, height, token, signal));
 }
@@ -667,6 +675,11 @@ $('ai-chat-image').addEventListener('click', async () => {
   if (!current?.best) return;
   const job = reviewJob(current);
   const button = $('ai-chat-image');
+  const command = $('ai-chat-command');
+  command.value = chatReviewPrompt(job.id);
+  command.hidden = false;
+  $('ai-chat-command-label').hidden = false;
+  const copied = navigator.clipboard?.writeText(command.value).then(() => true, () => false) ?? Promise.resolve(false);
   button.disabled = true;
   try {
     const [original, vector] = await Promise.all([
@@ -680,26 +693,16 @@ $('ai-chat-image').addEventListener('click', async () => {
     link.download = 'xuongtem-doi-chieu.png';
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    $('ai-chat-status').textContent = 'Đã tải ảnh đối chiếu. Hãy gửi kèm lệnh trong ChatGPT.';
+    const copiedCommand = await copied;
+    if (run !== current) return;
+    $('ai-stage').textContent = 'Chờ nhận xét ChatGPT. Hãy gửi ảnh và lệnh trong tab ChatGPT.';
+    $('ai-chat-status').textContent = copiedCommand
+      ? 'Đã tải ảnh đối chiếu và sao chép lệnh.'
+      : 'Đã tải ảnh đối chiếu. Hãy sao chép lệnh từ ô bên dưới.';
   } catch {
     if (run === current) $('ai-chat-status').textContent = 'Không tạo được ảnh đối chiếu.';
   } finally {
     if (run === current) button.disabled = false;
-  }
-});
-
-$('ai-chat-prompt').addEventListener('click', async () => {
-  const current = run;
-  if (!current?.best) return;
-  const command = $('ai-chat-command');
-  command.value = chatReviewPrompt(reviewJob(current).id);
-  command.hidden = false;
-  $('ai-chat-command-label').hidden = false;
-  try {
-    await navigator.clipboard.writeText(command.value);
-    if (run === current) $('ai-chat-status').textContent = 'Đã sao chép lệnh đánh giá.';
-  } catch {
-    if (run === current) $('ai-chat-status').textContent = 'Hãy chọn và sao chép lệnh trong ô bên trên.';
   }
 });
 
