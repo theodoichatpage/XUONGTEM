@@ -528,6 +528,10 @@ async function chooseBaidu(current, rows) {
   return nextRows;
 }
 
+function sendBaiduDownload(current) {
+  window.parent.postMessage({ type: 'xuongtem:finish-download', href: current.best.url, name: current.name }, location.origin);
+}
+
 function finish(current, message, completed = false) {
   if (run !== current) return;
   current.worker?.terminate();
@@ -548,7 +552,8 @@ function finish(current, message, completed = false) {
       : 'Tải bản tạm';
     download.href = current.best.url;
     download.download = current.name;
-    download.hidden = false;
+    download.hidden = baiduWorkflow;
+    if (baiduWorkflow) sendBaiduDownload(current);
     if (completed) showAiReview(current);
   }
   status.textContent = message;
@@ -645,6 +650,7 @@ async function openReview(current, message, getReport) {
       repaired++;
       item.append(` · Đã sửa, sai lệch vùng ${percent.format(before)} → ${percent.format(after)}.`);
       download.href = current.best.url;
+      if (baiduWorkflow) sendBaiduDownload(current);
       $('draft').hidden = true;
       $('text-audit').hidden = true;
     }

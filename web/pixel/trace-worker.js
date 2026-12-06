@@ -232,7 +232,7 @@ function gridStep(width, height) {
   return Math.max(28, Math.ceil(Math.max(width, height) / 8));
 }
 
-function measureCells(width, height, errors, weights) {
+function measureCells(width, height, errors, weights, limit = 8) {
   const step = gridStep(width, height);
   const cells = [];
   for (let y = 0; y < height; y += step) {
@@ -251,7 +251,7 @@ function measureCells(width, height, errors, weights) {
   }
   const margin = Math.max(5, Math.round(step / 7));
   const priority = cells.filter(cell => cell.severity >= 45)
-    .sort((a, b) => b.severity - a.severity).slice(0, 8)
+    .sort((a, b) => b.severity - a.severity).slice(0, limit)
     .map(cell => ({
       x: Math.max(0, cell.x - margin), y: Math.max(0, cell.y - margin),
       right: Math.min(width, cell.right + margin),
@@ -288,9 +288,11 @@ function shadeCorrections(image, request) {
 
 function retraceBaiduCells(image, request) {
   const { width, height } = image;
-  const { priority } = measureCells(width, height, request.errors, request.weights);
-  if (!priority.length || !hasOpaquePixelsOnly(image.data)) return '';
-  const patches = priority.slice(0, 6).map(({ x, y, right, bottom }, index) => {
+  const maxCells = Math.min(18, Math.floor(Math.ceil(width / gridStep(width, height))
+    * Math.ceil(height / gridStep(width, height)) / 3));
+  const { priority } = measureCells(width, height, request.errors, request.weights, maxCells);
+  if (!priority.length || !hasOpaquePixelsOnly(image.data)) return [];
+  const patches = priority.map(({ x, y, right, bottom }, index) => {
     const tile = { x, y, width: right - x, height: bottom - y };
     const patch = preparePatch(makePatch(image, tile, standardPixelBudget));
     const paths = tracePatch(patch, underpaintPreset) + tracePatch(patch, contourPreset);
@@ -298,7 +300,9 @@ function retraceBaiduCells(image, request) {
     return `<clipPath id="${id}"><rect x="${x}" y="${y}" width="${tile.width}" height="${tile.height}"/></clipPath>`
       + `<g clip-path="url(#${id})"><g transform="translate(${x} ${y})">${paths}</g></g>`;
   });
-  return request.svg.replace(/<\/svg>\s*$/, `<g id="sua-vung-baidu">${patches.join('')}</g></svg>`);
+  const counts = new Set([Math.min(6, patches.length), Math.min(12, patches.length), patches.length]);
+  return Array.from(counts, count => request.svg.replace(/<\/svg>\s*$/,
+    `<g id="sua-vung-baidu">${patches.slice(0, count).join('')}</g></svg>`));
 }
 
 function svgDocument(width, height, body) {
@@ -357,8 +361,7 @@ self.onmessage = ({ data: request }) => {
       if (refinementImage) {
         result = shadeCorrections(refinementImage, request);
         if (request.baiduOnly) {
-          const svg = retraceBaiduCells(refinementImage, request);
-          if (svg) result.svgs.push(svg);
+          result.svgs.push(...retraceBaiduCells(refinementImage, request));
         }
         if (request.baidu) result.baiduSvgs = shadeCorrections(refinementImage, request.baidu).svgs;
       }

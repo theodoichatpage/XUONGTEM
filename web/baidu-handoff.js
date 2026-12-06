@@ -4,6 +4,7 @@ const finish = document.getElementById('finish');
 const manual = document.getElementById('manual-handoff');
 const status = document.getElementById('handoff-status');
 const back = document.getElementById('return-to-baidu');
+const download = document.getElementById('handoff-download');
 let latest;
 
 function finishBaidu(original, svg) {
@@ -14,6 +15,7 @@ function finishBaidu(original, svg) {
   }
   latest = { type: 'xuongtem:finish-baidu', original, svg };
   baidu.hidden = true;
+  download.hidden = true;
   finish.hidden = false;
   manual.hidden = true;
   back.hidden = false;
@@ -24,6 +26,8 @@ function finishBaidu(original, svg) {
 back.addEventListener('click', () => {
   latest = null;
   finish.hidden = true;
+  download.hidden = true;
+  download.removeAttribute('href');
   finish.removeAttribute('src');
   back.hidden = true;
   baidu.hidden = false;
@@ -45,6 +49,12 @@ window.addEventListener('message', event => {
   const { data, origin, source } = event;
   if (source === finish.contentWindow && origin === location.origin && latest) {
     if (data?.type === 'xuongtem:finish-ready') source.postMessage(latest, location.origin);
+    if (data?.type === 'xuongtem:finish-download' && typeof data.href === 'string'
+      && data.href.startsWith('blob:' + location.origin + '/') && typeof data.name === 'string') {
+      download.href = data.href;
+      download.download = data.name;
+      download.hidden = false;
+    }
     if (data?.type === 'xuongtem:finish-state') {
       status.textContent = data.completed ? 'Đã đối chiếu bản SVG Baidu.' : 'Quá trình đối chiếu đã dừng.';
     }
