@@ -1,3 +1,4 @@
+import { reviewAvailable, requestReview, regionBounds, repairReviewedRegion, regionalError } from './ai-review.js';
 import { checkText, restoreTextPaths, smoothTextPaths } from './ocr.js';
 
 const $ = id => document.getElementById(id);
@@ -28,6 +29,7 @@ function selectView(view) {
 function freeRun(current) {
   if (!current) return;
   current.worker?.terminate();
+  current.aiRequest?.abort();
   URL.revokeObjectURL(current.originalUrl);
   if (current.best) URL.revokeObjectURL(current.best.url);
   if (current.gridDraftUrl) URL.revokeObjectURL(current.gridDraftUrl);
@@ -48,6 +50,10 @@ function showPhase(index, description) {
 }
 
 function resetView() {
+  $('ai-review').hidden = true;
+  $('ai-controls').hidden = true;
+  $('ai-regions').replaceChildren();
+  $('ai-check').disabled = false;
   $('text-audit').hidden = true;
   $('text-audit-lines').replaceChildren();
   $('steps').hidden = true;
@@ -524,9 +530,102 @@ function finish(current, message, completed = false) {
     download.href = current.best.url;
     download.download = current.name;
     download.hidden = false;
+    if (completed) showAiReview(current);
   }
   status.textContent = message;
 }
+
+async function showAiReview(current) {
+  $('ai-review').hidden = false;
+  $('ai-status').textContent = 'Đang kiểm tra kết nối OpenAI…';
+  const available = await reviewAvailable();
+  if (run !== current) return;
+  $('ai-controls').hidden = !available;
+  $('ai-status').textContent = available
+    ? 'AI xem ảnh gốc và bản SVG. Xưởng Tem thử sửa từng vùng rồi đo lại sai lệch.'
+    : 'Chưa cấu hình API OpenAI. Có thể tiếp tục dùng công cụ vector.';
+}
+
+async function reviewCurrent(current) {
+  const button = $('ai-check');
+  const token = $('ai-token').value.trim();
+  if (!current?.best || current.aiRequest) return;
+  if (!token) {
+    $('ai-status').textContent = 'Hãy nhập mã truy cập của Xưởng Tem.';
+    $('ai-token').focus();
+    return;
+  }
+  const controller = new AbortController();
+  current.aiRequest = controller;
+  button.disabled = true;
+  $('ai-regions').replaceChildren();
+  $('ai-status').textContent = 'Đang gửi hai ảnh và chờ AI đánh giá…';
+  const active = () => run === current && !controller.signal.aborted;
+  const { width, height } = current;
+  try {
+    const [original, vector] = await Promise.all([
+      bitmapElement(current.originalUrl), bitmapElement(current.best.url),
+    ]);
+    if (!active()) return;
+    const report = await requestReview(original, vector, width, height, token, controller.signal);
+    if (!active()) return;
+    $('ai-status').textContent = report.summary;
+    current.rendering = canvasFor(width, height);
+    current.rendering.drawImage(original, 0, 0, width, height);
+    current.source = current.rendering.getImageData(0, 0, width, height).data;
+    current.detail = prepareDetail(current.source, width, height);
+    let repaired = 0;
+    for (const [index, region] of report.regions.entries()) {
+      if (!active()) return;
+      const item = document.createElement('li');
+      item.textContent = region.issue;
+      if (region.expectedText) item.append(` · AI đọc từ ảnh gốc: ${region.expectedText}`);
+      $('ai-regions').append(item);
+      const bounds = regionBounds(region, width, height);
+      const previous = current.best;
+      const svg = repairReviewedRegion(previous.svg, current.source, width, height, region, bounds, (current.aiRound ??= 0) * 5 + index);
+      if (!svg) {
+        item.append(' · Cần xem lại.');
+        continue;
+      }
+      const candidate = await scoreSvg(current, svg);
+      if (!active()) {
+        if (candidate) URL.revokeObjectURL(candidate.url);
+        return;
+      }
+      const before = regionalError(previous.score.errors, width, bounds);
+      if (!candidate) {
+        item.append(' · Giữ nét đang có.');
+        continue;
+      }
+      const after = regionalError(candidate.score.errors, width, bounds);
+      if (after >= before || candidate.score.global > previous.score.global
+        || (region.kind === 'duong-net' && candidate.score.missingEdges > previous.score.missingEdges)) {
+        URL.revokeObjectURL(candidate.url);
+        item.append(' · Giữ nét đang có vì bản sửa chưa tốt hơn.');
+        continue;
+      }
+      setBest(current, candidate);
+      repaired++;
+      item.append(` · Đã sửa, sai lệch vùng ${percent.format(before)} → ${percent.format(after)}.`);
+      download.href = current.best.url;
+      $('draft').hidden = true;
+      $('text-audit').hidden = true;
+    }
+    current.aiRound = (current.aiRound ?? 0) + 1;
+    $('ai-status').textContent = `${report.summary} Đã áp dụng ${repaired}/${report.regions.length} vùng sau đối chiếu.`;
+  } catch (error) {
+    if (active()) $('ai-status').textContent = error.message || 'Không thể đánh giá bằng AI lúc này.';
+  } finally {
+    current.aiRequest = null;
+    current.rendering = null;
+    current.source = null;
+    current.detail = null;
+    if (run === current) button.disabled = false;
+  }
+}
+
+$('ai-check').addEventListener('click', () => reviewCurrent(run));
 
 function showTextAudit(rows) {
   $('text-audit').hidden = false;

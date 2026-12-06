@@ -36,6 +36,16 @@
       <p id="text-audit-summary"></p>
       <ul id="text-audit-lines"></ul>
     </section>
+    <section id="ai-review" class="text-audit" aria-labelledby="ai-title" hidden>
+      <h2 id="ai-title">Đánh giá và chỉnh sửa bằng AI</h2>
+      <p id="ai-status" role="status"></p>
+      <div id="ai-controls" class="actions" hidden>
+        <label for="ai-token">Mã truy cập AI</label>
+        <input id="ai-token" type="password" autocomplete="off">
+        <button type="button" id="ai-check">Gửi hai ảnh đến OpenAI và thử sửa</button>
+      </div>
+      <ul id="ai-regions"></ul>
+    </section>
     <div class="columns">
       <section aria-labelledby="original-heading">
         <div class="panel-title"><h1 id="original-heading">Ảnh gốc</h1><span id="dimensions"></span></div>
