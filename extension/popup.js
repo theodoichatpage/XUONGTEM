@@ -14,8 +14,9 @@ document.querySelector('#import').addEventListener('click', async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const page = tab?.url && new URL(tab.url);
     const supported = page?.origin === 'https://xuongtem.vercel.app'
-      || page?.origin === 'https://xuongtem-git-chatgpt-hai-tab-image-studio1.vercel.app';
-    if (!supported || page.pathname !== '/pixel/') {
+      || page?.origin === 'https://xuongtem-git-chatgpt-hai-tab-image-studio1.vercel.app'
+      || page?.origin === 'https://xuongtem-git-baidu-mot-luong-image-studio1.vercel.app';
+    if (!supported || !['/', '/pixel/'].includes(page.pathname)) {
       status.textContent = 'Mở trang So khớp pixel của Xưởng Tem trước khi nhập.';
       return;
     }
@@ -28,8 +29,10 @@ document.querySelector('#import').addEventListener('click', async () => {
       target: { tabId: tab.id },
       args: [text],
       func(value) {
-        const field = document.querySelector('#ai-chat-result');
-        const submit = document.querySelector('#ai-chat-apply');
+        const iframe = document.querySelector('#finish:not([hidden])');
+        const target = iframe?.contentDocument ?? document;
+        const field = target.querySelector('#ai-chat-result');
+        const submit = target.querySelector('#ai-chat-apply');
         if (!field || !submit || !field.getClientRects().length || submit.disabled) return false;
         field.value = value;
         submit.click();

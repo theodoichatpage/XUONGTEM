@@ -17,6 +17,14 @@ const percent = new Intl.NumberFormat('vi-VN', {
   style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 2,
 });
 let run;
+const baiduWorkflow = window.parent !== window && new URLSearchParams(location.search).get('workflow') === 'baidu';
+if (baiduWorkflow) {
+  for (const id of ['workbench-bar', 'workbench-footer', 'original-picker', 'trace-mode-label', 'trace-mode']) {
+    $(id).hidden = true;
+  }
+  status.textContent = 'Đang nhận bản dựng từ Baidu…';
+}
+
 
 function selectView(view) {
   for (const button of views) {
@@ -535,19 +543,26 @@ function finish(current, message, completed = false) {
     for (const step of steps) step.removeAttribute('aria-current');
   }
   if (current.best) {
-    download.textContent = completed ? (current.textNeedsReview ? 'Tải SVG cần kiểm tra' : 'Tải SVG') : 'Tải bản tạm';
+    download.textContent = completed
+      ? (baiduWorkflow ? 'Tải SVG Baidu để kiểm tra' : current.textNeedsReview ? 'Tải SVG cần kiểm tra' : 'Tải SVG')
+      : 'Tải bản tạm';
     download.href = current.best.url;
     download.download = current.name;
     download.hidden = false;
     if (completed) showAiReview(current);
   }
   status.textContent = message;
+  if (baiduWorkflow) {
+    window.parent.postMessage({ type: 'xuongtem:finish-state', completed }, location.origin);
+  }
 }
 
 async function showAiReview(current) {
   $('ai-review').hidden = false;
   $('ai-chat').open = true;
-  $('ai-stage').textContent = 'Chưa phân tích bằng ChatGPT. Kết quả bên dưới là bản So khớp pixel.';
+  $('ai-stage').textContent = baiduWorkflow
+    ? 'Chưa phân tích bằng ChatGPT. Bên dưới là bản SVG của Baidu sau đối chiếu tự động.'
+    : 'Chưa phân tích bằng ChatGPT. Kết quả bên dưới là bản So khớp pixel.';
   $('ai-chat-input').textContent = current.baidu
     ? 'Gói gửi ChatGPT dùng bản SVG Baidu đã nhập. Vùng được báo lỗi sẽ được thử sửa trên bản đang xem.'
     : 'Gói gửi ChatGPT so sánh ảnh gốc với bản SVG đang xem.';
@@ -858,6 +873,10 @@ async function complete(current) {
     return;
   }
   const cells = current.cells ? ` Đã đối chiếu ${current.cells} ô.` : '';
+  if (baiduWorkflow) {
+    finish(current, `Đã kiểm tra các bản sửa từ cùng một SVG Baidu. Sai lệch ${percent.format(current.baiduDraftScore)} → ${percent.format(current.best.score.global)}. Chưa phân tích bằng ChatGPT.`, true);
+    return;
+  }
   const grid = current.best.svg.includes('id="luoi-svg"') ? ' Bản được chọn dựng theo lưới.' : '';
   if (current.baidu || current.baiduError) {
     const result = current.baidu
@@ -906,12 +925,12 @@ function monitor(current) {
           break;
         }
         case 'done':
-          if (current.baiduFile) await inspectBaidu(current);
+          if (current.baiduFile && !baiduWorkflow) await inspectBaidu(current);
           if (run !== current || current.stopped) return;
           if (data.canRefine && current.best) {
             showPhase(2, 'Đang đối chiếu từng ô và sửa các vùng lệch…');
             current.worker.postMessage({
-              type: 'refine', svg: current.best.svg,
+              type: 'refine', svg: current.best.svg, baiduOnly: baiduWorkflow,
               errors: current.best.score.errors, weights: current.detail.weights,
               baidu: current.baidu && {
                 svg: current.baidu.svg, errors: current.baidu.score.errors, weights: current.detail.weights,
@@ -942,7 +961,7 @@ function monitor(current) {
 }
 
 async function load(file, baiduFile = null) {
-  if (!file) return;
+  if (!file || (baiduWorkflow && !baiduFile)) return;
   freeRun(run);
   run = null;
   resetView();
@@ -954,12 +973,12 @@ async function load(file, baiduFile = null) {
     status.textContent = 'Ảnh vượt quá 32 MB.';
     return;
   }
-  const light = traceMode.value === 'light';
+  const light = !baiduWorkflow && traceMode.value === 'light';
   const current = {
     light, lightOptions: [],
     originalUrl: URL.createObjectURL(file),
     file, baiduFile: light ? null : baiduFile, baiduSvgs: [],
-    name: file.name.replace(/\.[^.]+$/, '') + (light ? '-nhe.svg' : '.svg'),
+    name: file.name.replace(/\.[^.]+$/, '') + (light ? '-nhe.svg' : baiduWorkflow ? '-baidu.svg' : '.svg'),
     source: null, rendering: null, best: null, worker: null, stopped: false, checked: 0,
   };
   run = current;
@@ -982,12 +1001,24 @@ async function load(file, baiduFile = null) {
     $('original').src = current.originalUrl;
     $('dimensions').textContent = `${integer.format(width)} × ${integer.format(height)}`;
     redisplayOriginal(true);
-    $('baidu-picker').hidden = light;
+    $('baidu-picker').hidden = light || baiduWorkflow;
+    if (baiduWorkflow) {
+      if (baiduFile.size > 8 * 1024 * 1024) throw new Error('Tệp SVG vượt 8 MB.');
+      current.tiles = 1;
+      showPhase(2, 'Đang đọc đúng bản Baidu vừa vẽ…');
+      const svg = normalizeBaidu(await baiduFile.text(), width, height);
+      if (run !== current || current.stopped) return;
+      const candidate = await scoreSvg(current, svg);
+      if (!candidate) return;
+      current.baiduDraftScore = candidate.score.global;
+      current.checked = 1;
+      setBest(current, candidate);
+    }
     current.worker = new Worker(new URL('./trace-worker.js', import.meta.url));
     monitor(current);
     stop.hidden = false;
     const pixels = current.source.slice().buffer;
-    current.worker.postMessage({ width, height, pixels, light }, [pixels]);
+    current.worker.postMessage({ width, height, pixels, light, baiduOnly: baiduWorkflow }, [pixels]);
   } catch (error) {
     finish(current, error.message || 'Không thể đọc ảnh này.');
   }
@@ -1034,3 +1065,13 @@ drop.addEventListener('drop', event => {
   drop.classList.remove('drag');
   load(event.dataTransfer.files[0]);
 });
+
+if (baiduWorkflow) {
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent || event.origin !== location.origin || event.data?.type !== 'xuongtem:finish-baidu') return;
+    const { original, svg } = event.data;
+    if (!(original instanceof Blob) || !(svg instanceof Blob)) return;
+    load(new File([original], original.name ?? 'anh-goc', { type: original.type }), svg);
+  });
+  window.parent.postMessage({ type: 'xuongtem:finish-ready' }, location.origin);
+}

@@ -1,8 +1,27 @@
 {
   "manifest_version": 3,
   "name": "Xưởng Tem · Trợ lý hai tab",
-  "version": "1.0.0",
-  "description": "Mở ChatGPT trong tab nền và chuyển kết quả bạn đã sao chép về Xưởng Tem.",
-  "action": { "default_popup": "popup.html", "default_title": "Xưởng Tem" },
-  "permissions": ["activeTab", "scripting", "clipboardRead"]
+  "version": "1.1.0",
+  "description": "Chuyển bản dựng Baidu vào Xưởng Tem và nhập nhận xét ChatGPT đã sao chép.",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Xưởng Tem"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "clipboardRead"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://pavilion-jackson-pull-formats.trycloudflare.com/*"
+      ],
+      "js": [
+        "baidu-bridge.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ]
 }

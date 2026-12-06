@@ -286,6 +286,21 @@ function shadeCorrections(image, request) {
   return { svgs: variants, cells: count };
 }
 
+function retraceBaiduCells(image, request) {
+  const { width, height } = image;
+  const { priority } = measureCells(width, height, request.errors, request.weights);
+  if (!priority.length || !hasOpaquePixelsOnly(image.data)) return '';
+  const patches = priority.slice(0, 6).map(({ x, y, right, bottom }, index) => {
+    const tile = { x, y, width: right - x, height: bottom - y };
+    const patch = preparePatch(makePatch(image, tile, standardPixelBudget));
+    const paths = tracePatch(patch, underpaintPreset) + tracePatch(patch, contourPreset);
+    const id = `sua-vung-baidu-${index + 1}`;
+    return `<clipPath id="${id}"><rect x="${x}" y="${y}" width="${tile.width}" height="${tile.height}"/></clipPath>`
+      + `<g clip-path="url(#${id})"><g transform="translate(${x} ${y})">${paths}</g></g>`;
+  });
+  return request.svg.replace(/<\/svg>\s*$/, `<g id="sua-vung-baidu">${patches.join('')}</g></svg>`);
+}
+
 function svgDocument(width, height, body) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" overflow="hidden">\n${body}\n</svg>\n`;
 }
@@ -341,6 +356,10 @@ self.onmessage = ({ data: request }) => {
     try {
       if (refinementImage) {
         result = shadeCorrections(refinementImage, request);
+        if (request.baiduOnly) {
+          const svg = retraceBaiduCells(refinementImage, request);
+          if (svg) result.svgs.push(svg);
+        }
         if (request.baidu) result.baiduSvgs = shadeCorrections(refinementImage, request.baidu).svgs;
       }
     } catch {
@@ -351,9 +370,15 @@ self.onmessage = ({ data: request }) => {
     }
     return;
   }
-  const { width, height, pixels, light } = request;
+  const { width, height, pixels, light, baiduOnly } = request;
   try {
     const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
+    if (baiduOnly) {
+      const canRefine = width * height <= 1800000;
+      refinementImage = canRefine ? image : null;
+      self.postMessage({ type: 'done', canRefine });
+      return;
+    }
     const tiles = findTiles(image);
     const choices = light ? lightPresets : tiles.length === 1 ? [...presets, finePreset, shadePreset] : presets;
     if (!light && tiles.length === 1 && width * height <= contourPreset.pixelBudget) choices.push(contourPreset);

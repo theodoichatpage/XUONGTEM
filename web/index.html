@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Xưởng Tem chuyển ảnh tem, logo và hình minh họa thành SVG có thể chỉnh sửa bằng Unlimited SVG Works.">
   <title>Xưởng Tem</title>
+  <script type="module" src="/baidu-handoff.js"></script>
   <style>
     body {
       display: grid;
@@ -17,6 +18,11 @@
       font: 13px/1.5 system-ui, sans-serif;
     }
     iframe { display: block; width: 100%; height: 100%; border: 0; }
+    [hidden] { display: none !important; }
+    details { max-width: 100%; }
+    details label { display: block; margin-block: 6px; }
+    #handoff-status:empty { display: none; }
+    #handoff-status { margin: 0; }
     footer {
       display: flex;
       flex-wrap: wrap;
@@ -31,11 +37,19 @@
   </style>
 </head>
 <body>
-  <iframe src="https://unlimited-svg.github.io/demo/" title="Unlimited SVG Works · Giao diện gốc của Baidu"></iframe>
+  <iframe id="baidu" src="https://unlimited-svg.github.io/demo/" title="Unlimited SVG Works · Giao diện gốc của Baidu"></iframe>
+  <iframe id="finish" title="Đối chiếu và hoàn thiện SVG Baidu" hidden></iframe>
   <footer>
     <strong>Xưởng Tem</strong>
     <span>Unlimited SVG Works của Baidu</span>
-    <a href="/pixel/">So khớp pixel</a>
+    <button id="return-to-baidu" type="button" hidden>Về Baidu để tạo lại</button>
+    <p id="handoff-status" role="status"></p>
+    <details id="manual-handoff">
+      <summary>Nhập bản nháp Baidu để hoàn thiện</summary>
+      <label>Ảnh gốc <input type="file" id="handoff-original" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif"></label>
+      <label>SVG đã tải từ Baidu <input type="file" id="handoff-svg" accept=".svg,image/svg+xml"></label>
+      <button type="button" id="handoff-submit">Đối chiếu bản Baidu</button>
+    </details>
     <a href="https://github.com/baidu/Unlimited-SVG" target="_blank" rel="noopener noreferrer">Mã nguồn và giấy phép</a>
   </footer>
 </body>

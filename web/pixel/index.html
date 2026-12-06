@@ -9,14 +9,14 @@
   <script type="module" src="/pixel/workbench.js"></script>
 </head>
 <body>
-  <header class="bar">
+  <header id="workbench-bar" class="bar">
     <a class="brand" href="/">Xưởng Tem</a>
     <span>So khớp pixel</span>
   </header>
   <main>
     <div class="actions">
-      <label class="upload">Tải ảnh<input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif"></label>
-      <label for="trace-mode">Kiểu SVG</label>
+      <label class="upload" id="original-picker">Tải ảnh<input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif"></label>
+      <label id="trace-mode-label" for="trace-mode">Kiểu SVG</label>
       <select id="trace-mode">
         <option value="detail">Giữ chi tiết</option>
         <option value="light">SVG nhẹ</option>
@@ -98,7 +98,7 @@
       <div><dt>Pixel trùng khớp</dt><dd id="exact"></dd></div>
     </dl>
   </main>
-  <footer>
+  <footer id="workbench-footer">
     <a href="/baidu/">Unlimited SVG Works · Baidu</a>
     <a href="https://github.com/jankovicsandras/imagetracerjs" target="_blank" rel="noopener noreferrer">ImageTracerJS · So khớp pixel</a>
   </footer>
