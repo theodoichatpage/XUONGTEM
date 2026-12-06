@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Xưởng Tem · Trợ lý hai tab",
+  "version": "1.0.0",
+  "description": "Mở ChatGPT trong tab nền và chuyển kết quả bạn đã sao chép về Xưởng Tem.",
+  "action": { "default_popup": "popup.html", "default_title": "Xưởng Tem" },
+  "permissions": ["activeTab", "scripting", "clipboardRead"]
+}

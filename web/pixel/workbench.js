@@ -1,4 +1,4 @@
-import { reviewAvailable, requestReview, regionBounds, repairReviewedRegion, regionalError } from './ai-review.js';
+import { reviewAvailable, requestReview, regionBounds, repairReviewedRegion, regionalError, chatReviewPrompt, readChatReview, makeComparisonPng } from './ai-review.js';
 import { checkText, restoreTextPaths, smoothTextPaths } from './ocr.js';
 
 const $ = id => document.getElementById(id);
@@ -54,6 +54,11 @@ function resetView() {
   $('ai-controls').hidden = true;
   $('ai-regions').replaceChildren();
   $('ai-check').disabled = false;
+  $('ai-chat-apply').disabled = false;
+  $('ai-chat-image').disabled = false;
+  $('ai-chat-status').textContent = '';
+  $('ai-chat-result').value = '';
+  $('ai-chat').open = false;
   $('text-audit').hidden = true;
   $('text-audit-lines').replaceChildren();
   $('steps').hidden = true;
@@ -543,33 +548,35 @@ async function showAiReview(current) {
   $('ai-controls').hidden = !available;
   $('ai-status').textContent = available
     ? 'AI xem ảnh gốc và bản SVG. Xưởng Tem thử sửa từng vùng rồi đo lại sai lệch.'
-    : 'Chưa cấu hình API OpenAI. Có thể tiếp tục dùng công cụ vector.';
+    : 'Có thể dùng ChatGPT ở tab riêng bằng tài khoản hiện có.';
 }
 
-async function reviewCurrent(current) {
-  const button = $('ai-check');
-  const token = $('ai-token').value.trim();
-  if (!current?.best || current.aiRequest) return;
-  if (!token) {
-    $('ai-status').textContent = 'Hãy nhập mã truy cập của Xưởng Tem.';
-    $('ai-token').focus();
-    return;
+function reviewJob(current) {
+  if (current.chatJob?.url !== current.best.url) {
+    current.chatJob = { id: crypto.randomUUID(), url: current.best.url };
   }
+  return current.chatJob;
+}
+
+async function openReview(current, message, getReport) {
+  if (!current?.best || current.aiRequest) return;
   const controller = new AbortController();
   current.aiRequest = controller;
-  button.disabled = true;
+  $('ai-check').disabled = true;
+  $('ai-chat-apply').disabled = true;
   $('ai-regions').replaceChildren();
-  $('ai-status').textContent = 'Đang gửi hai ảnh và chờ AI đánh giá…';
   const active = () => run === current && !controller.signal.aborted;
   const { width, height } = current;
+  const round = current.aiRound ?? 0;
+  current.aiRound = round + 1;
   try {
     const [original, vector] = await Promise.all([
       bitmapElement(current.originalUrl), bitmapElement(current.best.url),
     ]);
     if (!active()) return;
-    const report = await requestReview(original, vector, width, height, token, controller.signal);
+    const report = await getReport(original, vector, width, height, controller.signal);
     if (!active()) return;
-    $('ai-status').textContent = report.summary;
+    message.textContent = report.summary;
     current.rendering = canvasFor(width, height);
     current.rendering.drawImage(original, 0, 0, width, height);
     current.source = current.rendering.getImageData(0, 0, width, height).data;
@@ -583,7 +590,7 @@ async function reviewCurrent(current) {
       $('ai-regions').append(item);
       const bounds = regionBounds(region, width, height);
       const previous = current.best;
-      const svg = repairReviewedRegion(previous.svg, current.source, width, height, region, bounds, (current.aiRound ??= 0) * 5 + index);
+      const svg = repairReviewedRegion(previous.svg, current.source, width, height, region, bounds, round * 5 + index);
       if (!svg) {
         item.append(' · Cần xem lại.');
         continue;
@@ -612,20 +619,88 @@ async function reviewCurrent(current) {
       $('draft').hidden = true;
       $('text-audit').hidden = true;
     }
-    current.aiRound = (current.aiRound ?? 0) + 1;
-    $('ai-status').textContent = `${report.summary} Đã áp dụng ${repaired}/${report.regions.length} vùng sau đối chiếu.`;
+
+    message.textContent = `${report.summary} Đã áp dụng ${repaired}/${report.regions.length} vùng sau đối chiếu.`;
   } catch (error) {
-    if (active()) $('ai-status').textContent = error.message || 'Không thể đánh giá bằng AI lúc này.';
+    if (active()) message.textContent = error.message || 'Không thể đánh giá bằng AI lúc này.';
   } finally {
     current.aiRequest = null;
     current.rendering = null;
     current.source = null;
     current.detail = null;
-    if (run === current) button.disabled = false;
+    if (run === current) {
+      $('ai-check').disabled = false;
+      $('ai-chat-apply').disabled = false;
+    }
   }
 }
 
+async function reviewCurrent(current) {
+  const token = $('ai-token').value.trim();
+  if (!current?.best || current.aiRequest) return;
+  if (!token) {
+    $('ai-status').textContent = 'Hãy nhập mã truy cập của Xưởng Tem.';
+    $('ai-token').focus();
+    return;
+  }
+  const message = $('ai-status');
+  message.textContent = 'Đang gửi hai ảnh và chờ AI đánh giá…';
+  await openReview(current, message, (original, vector, width, height, signal) =>
+    requestReview(original, vector, width, height, token, signal));
+}
+
 $('ai-check').addEventListener('click', () => reviewCurrent(run));
+
+$('ai-chat-image').addEventListener('click', async () => {
+  const current = run;
+  if (!current?.best) return;
+  const job = reviewJob(current);
+  const button = $('ai-chat-image');
+  button.disabled = true;
+  try {
+    const [original, vector] = await Promise.all([
+      bitmapElement(current.originalUrl), bitmapElement(job.url),
+    ]);
+    const png = await makeComparisonPng(original, vector, current.width, current.height);
+    if (run !== current || current.best.url !== job.url) return;
+    const url = URL.createObjectURL(png);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'xuongtem-doi-chieu.png';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    $('ai-chat-status').textContent = 'Đã tải ảnh đối chiếu. Hãy gửi kèm lệnh trong ChatGPT.';
+  } catch {
+    if (run === current) $('ai-chat-status').textContent = 'Không tạo được ảnh đối chiếu.';
+  } finally {
+    if (run === current) button.disabled = false;
+  }
+});
+
+$('ai-chat-prompt').addEventListener('click', async () => {
+  const current = run;
+  if (!current?.best) return;
+  try {
+    await navigator.clipboard.writeText(chatReviewPrompt(reviewJob(current).id));
+    if (run === current) $('ai-chat-status').textContent = 'Đã sao chép lệnh đánh giá.';
+  } catch {
+    if (run === current) $('ai-chat-status').textContent = 'Không sao chép được lệnh đánh giá.';
+  }
+});
+
+$('ai-chat-apply').addEventListener('click', async () => {
+  const current = run;
+  if (!current?.best || current.aiRequest) return;
+  const message = $('ai-chat-status');
+  try {
+    const job = current.chatJob;
+    const report = readChatReview($('ai-chat-result').value, job?.url === current.best.url ? job.id : null);
+    message.textContent = 'Đang thử sửa và đối chiếu từng vùng…';
+    await openReview(current, message, () => report);
+  } catch (error) {
+    message.textContent = error.message;
+  }
+});
 
 function showTextAudit(rows) {
   $('text-audit').hidden = false;

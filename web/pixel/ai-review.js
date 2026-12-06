@@ -79,3 +79,62 @@ export function regionalError(errors, width, bounds) {
   }
   return total / (255 * bounds.width * bounds.height);
 }
+
+export function chatReviewPrompt(job) {
+  return `Mã đối chiếu: ${job}
+Ảnh đính kèm có hai nửa: bên trái là ẢNH GỐC, bên phải là BẢN SVG. So sánh hai ảnh và chọn tối đa 5 vùng cần sửa nhất. Viết tiếng Việt.
+Chỉ chọn sai lệch có thể quan sát được. Ưu tiên chữ và dấu tiếng Việt, răng tem, ngón tay, cổ tay và nét mặt bị mất. Với mỗi vùng, lấy tọa độ trên riêng phần ảnh gốc bên trái, bỏ qua nhãn. Chuẩn hóa góc trên trái (0,0) và góc dưới phải (1000,1000). Khoanh gọn vùng sai.
+Phân loại: "chu" cho vùng chữ, "duong-net" cho vùng có thể dò lại từ ảnh gốc, "can-xem" khi chưa chắc. expectedText là chữ đọc chắc chắn từ ảnh gốc, nếu chưa chắc thì để rỗng.
+Chỉ trả một khối JSON theo mẫu. Giữ nguyên mã đối chiếu. Không đính kèm ảnh hay mã SVG.
+{"job":"${job}","summary":"Nhận xét ngắn","regions":[{"kind":"chu","issue":"Mô tả lỗi","expectedText":"","left":100,"top":100,"right":200,"bottom":200}]}`;
+}
+
+export function readChatReview(text, job) {
+  if (!job) throw Error('Hãy tạo gói đối chiếu cho bản SVG đang xem trước.');
+  if (text.length > 16000) throw Error('Kết quả sao chép quá dài.');
+  const fenced = text.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  let value;
+  try {
+    value = JSON.parse(fenced ? fenced[1] : text);
+  } catch {
+    throw Error('Hãy sao chép khối JSON do ChatGPT trả về.');
+  }
+  if (value?.job !== job) throw Error('Mã đối chiếu khác bản SVG đang xem. Hãy lấy kết quả của đúng lượt.');
+  if (typeof value.summary !== 'string' || value.summary.length > 1250 || !Array.isArray(value.regions)
+    || value.regions.length > 5) throw Error('Kết quả cần nhận xét và tối đa 5 vùng.');
+  for (const region of value.regions) {
+    if (!region || !['chu', 'duong-net', 'can-xem'].includes(region.kind)
+      || typeof region.issue !== 'string' || region.issue.length > 450
+      || typeof region.expectedText !== 'string' || region.expectedText.length > 160) {
+      throw Error('Một vùng thiếu loại vùng hoặc nội dung nhận xét.');
+    }
+    const { left, top, right, bottom } = region;
+    if (![left, top, right, bottom].every(v => Number.isInteger(v) && v >= 0 && v <= 1000)
+      || left >= right || top >= bottom) throw Error('Tọa độ vùng phải nằm trong khoảng 0–1000.');
+  }
+  return value;
+}
+
+export function makeComparisonPng(original, vector, width, height) {
+  const scale = Math.min(2, 1400 / Math.max(width, height));
+  const w = Math.max(1, Math.round(width * scale));
+  const h = Math.max(1, Math.round(height * scale));
+  const margin = 18;
+  const top = 42;
+  const canvas = document.createElement('canvas');
+  canvas.width = w * 2 + margin;
+  canvas.height = top + h;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = '#152334';
+  context.font = '600 18px system-ui';
+  context.fillText('ẢNH GỐC', 5, 28);
+  context.fillText('BẢN SVG', w + margin + 5, 28);
+  context.drawImage(original, 0, top, w, h);
+  context.drawImage(vector, w + margin, top, w, h);
+  return new Promise((resolve, reject) => canvas.toBlob(blob => {
+    if (blob) resolve(blob);
+    else reject(Error('Không tạo được ảnh đối chiếu.'));
+  }, 'image/png'));
+}
