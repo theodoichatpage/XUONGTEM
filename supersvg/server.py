@@ -10,7 +10,7 @@ import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from time import monotonic, sleep
 
 from PIL import Image, ImageOps
@@ -128,15 +128,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send(status, "application/json", json.dumps(body).encode())
 
     def do_GET(self):
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
         if not self.authorized():
             return
         if path in ASSETS:
             file, mime = ASSETS[path]
             self.send(HTTPStatus.OK, mime, (WEB / file).read_bytes())
             return
-        prefix = "/api/supersvg/"
-        job = self.server.engine.get(path.removeprefix(prefix)) if path.startswith(prefix) else None
+        identifier = parse_qs(url.query).get("job", [""])[0]
+        job = self.server.engine.get(identifier) if path == "/api/supersvg" else None
         if not job:
             self.json(HTTPStatus.NOT_FOUND, error="Lượt tạo SVG không còn tồn tại.")
         elif job["phase"] == "ready":

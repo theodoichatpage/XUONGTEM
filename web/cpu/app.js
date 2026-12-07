@@ -59,7 +59,7 @@ generate.addEventListener('click', async () => {
     });
     while (true) {
       await delay(1000);
-      const { phase, svg } = await request('/api/supersvg/' + encodeURIComponent(id));
+      const { phase, svg } = await request('/api/supersvg?job=' + encodeURIComponent(id));
       if (phase === 'ready') {
         outputUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
         download.href = output.src = outputUrl;
