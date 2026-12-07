@@ -4,10 +4,16 @@
   "installCommand": "npm install --ignore-scripts --no-audit --no-fund",
   "buildCommand": "npm run build",
   "outputDirectory": "web",
+  "rewrites": [
+    { "source": "/api/supersvg/:job", "destination": "/api/supersvg?job=:job" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
-      "headers": [
+      "rewrites": [
+    { "source": "/api/supersvg/:job", "destination": "/api/supersvg?job=:job" }
+  ],
+  "headers": [
         {
           "key": "Content-Security-Policy",
           "value": "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'; img-src blob:; frame-src 'self' https://unlimited-svg.github.io; base-uri 'none'; form-action 'none'; object-src 'none'"
@@ -24,7 +30,10 @@
     },
     {
       "source": "/extension-version.json",
-      "headers": [
+      "rewrites": [
+    { "source": "/api/supersvg/:job", "destination": "/api/supersvg?job=:job" }
+  ],
+  "headers": [
         {
           "key": "Cache-Control",
           "value": "no-cache, must-revalidate"
@@ -33,7 +42,10 @@
     },
     {
       "source": "/extension-latest.zip",
-      "headers": [
+      "rewrites": [
+    { "source": "/api/supersvg/:job", "destination": "/api/supersvg?job=:job" }
+  ],
+  "headers": [
         {
           "key": "Cache-Control",
           "value": "no-cache, must-revalidate"

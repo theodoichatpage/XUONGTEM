@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xưởng Tem · SuperSVG</title>
+<link rel="stylesheet" href="/cpu/style.css">
+<script type="module" src="/cpu/app.js"></script>
+<body>
+<header>
+  <h1>Xưởng Tem</h1>
+  <button id="generate" type="button" disabled>Tạo SVG</button>
+</header>
+<main>
+  <div class="panels">
+    <section aria-labelledby="original-title">
+      <div class="heading"><h2 id="original-title">Ảnh gốc</h2>
+        <label>Tải ảnh <input id="file" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      </div>
+      <div class="preview"><img id="original" alt="Ảnh gốc" hidden></div>
+    </section>
+    <section aria-labelledby="output-title">
+      <div class="heading"><h2 id="output-title">SVG</h2><a id="download" hidden>Tải SVG</a></div>
+      <div class="preview"><img id="output" alt="Bản SVG SuperSVG" hidden></div>
+    </section>
+  </div>
+  <p id="status" role="status">Chọn ảnh để tạo SVG.</p>
+</main>
+</body>
+</html>
