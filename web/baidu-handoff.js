@@ -1,3 +1,4 @@
+import { reviewDownloadLabel } from '/review-gate.js';
 const baiduOrigin = 'https://pavilion-jackson-pull-formats.trycloudflare.com';
 const baidu = document.getElementById('baidu');
 const finish = document.getElementById('finish');
@@ -53,10 +54,11 @@ window.addEventListener('message', event => {
       && data.href.startsWith('blob:' + location.origin + '/') && typeof data.name === 'string') {
       download.href = data.href;
       download.download = data.name;
+      download.textContent = reviewDownloadLabel(data.decision);
       download.hidden = false;
     }
     if (data?.type === 'xuongtem:finish-state') {
-      status.textContent = data.completed ? 'Đã đối chiếu bản SVG Baidu.' : 'Quá trình đối chiếu đã dừng.';
+      status.textContent = data.completed ? 'Đã so pixel và chữ. Xem trạng thái kiểm tra AI trong kết quả.' : 'Quá trình đối chiếu đã dừng.';
     }
     return;
   }

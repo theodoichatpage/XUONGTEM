@@ -12,3 +12,5 @@ button, .heading a { padding: 7px 14px; border: 0; border-radius: 4px; backgroun
 button:disabled { opacity: .55; }
 input { max-width: 215px; }
 @media (max-width: 720px) { .panels { grid-template-columns: 1fr; gap: 18px; } }
+
+[hidden] { display: none !important; }

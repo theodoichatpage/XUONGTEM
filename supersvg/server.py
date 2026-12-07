@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -18,13 +19,20 @@ from PIL import Image, ImageOps
 MAX_BYTES = 4 * 1024 * 1024
 MAX_PIXELS = 16_000_000
 HERE = Path(__file__).resolve().parent
-WEB = HERE.parent / "web" / "cpu"
+WEB = HERE.parent / "web"
 ASSETS = {
-    "/": ("index.html", "text/html; charset=utf-8"),
-    "/cpu/": ("index.html", "text/html; charset=utf-8"),
-    "/cpu/app.js": ("app.js", "text/javascript; charset=utf-8"),
-    "/cpu/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/": ("cpu/index.html", "text/html; charset=utf-8"),
+    "/cpu/": ("cpu/index.html", "text/html; charset=utf-8"),
+    "/cpu/app.js": ("cpu/app.js", "text/javascript; charset=utf-8"),
+    "/cpu/style.css": ("cpu/style.css", "text/css; charset=utf-8"),
 }
+ASSETS.update({
+    "/review-gate.js": ("review-gate.js", "text/javascript; charset=utf-8"),
+    "/pixel/ocr.js": ("pixel/ocr.js", "text/javascript; charset=utf-8"),
+    "/pixel/ai-review.js": ("pixel/ai-review.js", "text/javascript; charset=utf-8"),
+    "/pixel/imagetracer_v1.2.6.js": ("pixel/imagetracer_v1.2.6.js", "text/javascript; charset=utf-8"),
+})
+OCR_ASSET = re.compile(r"/pixel/ocr-assets/(?:worker\.min\.js|tesseract\.esm\.min\.js|tesseract-core(?:-[a-z0-9]+)*-lstm\.wasm(?:\.js)?|vie\.traineddata\.gz)")
 PHASES = {"drawing", "refining", "optimizing"}
 
 
@@ -120,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", len(data))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src blob:; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; worker-src 'self'; img-src blob: data:; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(data)
 
@@ -131,6 +139,17 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         path = url.path
         if not self.authorized():
+            return
+        if OCR_ASSET.fullmatch(path):
+            file = WEB / path.lstrip("/")
+            if not file.is_file():
+                self.json(HTTPStatus.NOT_FOUND, error="Chưa có tài nguyên OCR.")
+                return
+            mime = "text/javascript" if path.endswith(".js") else "application/wasm" if path.endswith(".wasm") else "application/octet-stream"
+            self.send(HTTPStatus.OK, mime, file.read_bytes())
+            return
+        if path == "/api/ai-review":
+            self.json(HTTPStatus.OK, available=False)
             return
         if path in ASSETS:
             file, mime = ASSETS[path]

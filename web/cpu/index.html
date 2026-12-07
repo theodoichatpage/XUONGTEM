@@ -24,6 +24,15 @@
     </section>
   </div>
   <p id="status" role="status">Chọn ảnh để tạo SVG.</p>
+  <section aria-labelledby="review-title">
+    <h2 id="review-title">Kiểm tra kết quả</h2>
+    <p id="review-status" role="status">Chờ bản SVG để so với ảnh gốc.</p>
+    <ul id="review-findings"></ul>
+    <form id="ai-access" hidden>
+      <label>Mã truy cập AI <input id="ai-token" type="password" autocomplete="off" required></label>
+      <button>Bật kiểm tra AI trong tab này</button>
+    </form>
+  </section>
 </main>
 </body>
 </html>
