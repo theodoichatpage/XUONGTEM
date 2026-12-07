@@ -1,5 +1,6 @@
 import { reviewAvailable, requestReview, regionBounds, repairReviewedRegion, regionalError, chatReviewPrompt, readChatReview, makeComparisonPng } from './ai-review.js';
 import { checkText, restoreTextPaths, smoothTextPaths } from './ocr.js';
+import { reviewToken, setReviewToken, reviewDecision, reviewDownloadLabel } from '/review-gate.js';
 
 const $ = id => document.getElementById(id);
 const fileInput = $('file');
@@ -38,7 +39,6 @@ function freeRun(current) {
   if (!current) return;
   current.worker?.terminate();
   current.aiRequest?.abort();
-  if (current.baiduReviewUrl) URL.revokeObjectURL(current.baiduReviewUrl);
   URL.revokeObjectURL(current.originalUrl);
   if (current.best) URL.revokeObjectURL(current.best.url);
   if (current.gridDraftUrl) URL.revokeObjectURL(current.gridDraftUrl);
@@ -529,7 +529,8 @@ async function chooseBaidu(current, rows) {
 }
 
 function sendBaiduDownload(current) {
-  window.parent.postMessage({ type: 'xuongtem:finish-download', href: current.best.url, name: current.name }, location.origin);
+  window.parent.postMessage({ type: 'xuongtem:finish-download', href: current.best.url, name: current.name,
+    decision: reviewDecision(current.textRows, current.reviewReport) }, location.origin);
 }
 
 function finish(current, message, completed = false) {
@@ -548,13 +549,13 @@ function finish(current, message, completed = false) {
   }
   if (current.best) {
     download.textContent = completed
-      ? (baiduWorkflow ? 'Tải SVG Baidu để kiểm tra' : current.textNeedsReview ? 'Tải SVG cần kiểm tra' : 'Tải SVG')
+      ? reviewDownloadLabel(reviewDecision(current.textRows, current.reviewReport))
       : 'Tải bản tạm';
     download.href = current.best.url;
     download.download = current.name;
     download.hidden = baiduWorkflow;
     if (baiduWorkflow) sendBaiduDownload(current);
-    if (completed) showAiReview(current);
+    if (completed) void showAiReview(current);
   }
   status.textContent = message;
   if (baiduWorkflow) {
@@ -564,29 +565,64 @@ function finish(current, message, completed = false) {
 
 async function showAiReview(current) {
   $('ai-review').hidden = false;
-  $('ai-chat').open = true;
-  $('ai-stage').textContent = baiduWorkflow
-    ? 'Chưa phân tích bằng ChatGPT. Bên dưới là bản SVG của Baidu sau đối chiếu tự động.'
-    : 'Chưa phân tích bằng ChatGPT. Kết quả bên dưới là bản So khớp pixel.';
-  $('ai-chat-input').textContent = current.baidu
-    ? 'Gói gửi ChatGPT dùng bản SVG Baidu đã nhập. Vùng được báo lỗi sẽ được thử sửa trên bản đang xem.'
-    : 'Gói gửi ChatGPT so sánh ảnh gốc với bản SVG đang xem.';
-  $('ai-status').textContent = 'Đang kiểm tra kết nối OpenAI…';
+  $('ai-stage').textContent = 'Đang kiểm tra kết nối để so ảnh bằng AI…';
+  $('ai-chat-input').textContent = 'Gói gửi ChatGPT so ảnh gốc với bản SVG đang xem.';
   const available = await reviewAvailable();
-  if (run !== current) return;
+  if (run !== current || current.stopped) return;
   $('ai-controls').hidden = !available;
-  $('ai-status').textContent = available
-    ? 'AI xem ảnh gốc và bản SVG. Xưởng Tem thử sửa từng vùng rồi đo lại sai lệch.'
-    : '';
+  const token = reviewToken();
+  if (!available || !token) {
+    $('ai-stage').textContent = available
+      ? 'Bản nháp · Nhập mã một lần để bật kiểm tra AI tự động trong tab này.'
+      : 'Bản nháp · Chưa kết nối được AI phân tích ảnh. Xem kết quả OCR bên dưới.';
+    return;
+  }
+  $('ai-token').value = token;
+  await auditCurrent(current, token);
+}
+
+async function auditCurrent(current, token) {
+  if (!current?.best || current.aiRequest) return;
+  const controller = new AbortController();
+  current.aiRequest = controller;
+  $('ai-check').disabled = $('ai-chat-apply').disabled = true;
+  $('ai-stage').textContent = 'Đang dùng AI so ảnh gốc với bản render từ SVG…';
+  $('ai-status').textContent = '';
+  $('ai-regions').replaceChildren();
+  const svg = current.best;
+  try {
+    const [original, vector] = await Promise.all([bitmapElement(current.originalUrl), bitmapElement(svg.url)]);
+    const report = await requestReview(original, vector, current.width, current.height, token, controller.signal);
+    if (run !== current || current.stopped || svg !== current.best) return;
+    current.reviewReport = report;
+    const decision = reviewDecision(current.textRows, report);
+    $('ai-stage').textContent = decision === 'passed' ? 'SVG đã qua kiểm tra AI và OCR.'
+      : decision === 'needs-review' ? 'SVG cần sửa trước khi dùng.' : 'Bản nháp · Chưa đủ căn cứ để xác nhận.';
+    $('ai-status').textContent = report.summary;
+    for (const region of report.regions) {
+      const entry = document.createElement('li');
+      entry.textContent = region.issue + (region.expectedText ? ' · Chữ gốc: ' + region.expectedText : '');
+      $('ai-regions').append(entry);
+    }
+  } catch (error) {
+    if (run !== current || controller.signal.aborted) return;
+    current.reviewReport = null;
+    if (error.status === 401) setReviewToken('');
+    $('ai-stage').textContent = 'Bản nháp · Chưa hoàn thành kiểm tra AI.';
+    $('ai-status').textContent = error.message || 'Không thể đánh giá SVG bằng AI.';
+  } finally {
+    current.aiRequest = null;
+    if (run === current) {
+      $('ai-check').disabled = $('ai-chat-apply').disabled = false;
+      download.textContent = reviewDownloadLabel(reviewDecision(current.textRows, current.reviewReport));
+      if (baiduWorkflow) sendBaiduDownload(current);
+    }
+  }
 }
 
 function reviewJob(current) {
   if (current.chatJob?.url !== current.best.url) {
-    if (current.baidu && !current.baiduReviewUrl) {
-      current.baiduReviewUrl = URL.createObjectURL(new Blob([current.baidu.svg], { type: 'image/svg+xml' }));
-    }
-    current.chatJob = { id: crypto.randomUUID(), url: current.best.url,
-      reviewUrl: current.baiduReviewUrl ?? current.best.url };
+    current.chatJob = { id: crypto.randomUUID(), url: current.best.url, reviewUrl: current.best.url };
   }
   return current.chatJob;
 }
@@ -647,6 +683,9 @@ async function openReview(current, message, getReport) {
         continue;
       }
       setBest(current, candidate);
+      current.reviewReport = null;
+      current.textRows = null;
+      download.textContent = reviewDownloadLabel('draft');
       repaired++;
       item.append(` · Đã sửa, sai lệch vùng ${percent.format(before)} → ${percent.format(after)}.`);
       download.href = current.best.url;
@@ -682,11 +721,8 @@ async function reviewCurrent(current) {
     $('ai-token').focus();
     return;
   }
-  const message = $('ai-status');
-  message.textContent = 'Đang gửi hai ảnh và chờ AI đánh giá…';
-  $('ai-stage').textContent = 'Đang chờ ChatGPT phân tích ảnh…';
-  await openReview(current, message, (original, vector, width, height, signal) =>
-    requestReview(original, vector, width, height, token, signal));
+  setReviewToken(token);
+  await auditCurrent(current, token);
 }
 
 $('ai-check').addEventListener('click', () => reviewCurrent(run));
@@ -873,14 +909,14 @@ async function complete(current) {
   }
   if (run !== current || current.stopped) return;
   showTextAudit(rows);
-  current.textNeedsReview = !rows?.length || rows.some(row => !row.matched);
+  current.textRows = rows;
   if (current.light) {
     finish(current, `Đã chọn SVG nhẹ trong ${current.checked} bản đã đối chiếu.`, true);
     return;
   }
   const cells = current.cells ? ` Đã đối chiếu ${current.cells} ô.` : '';
   if (baiduWorkflow) {
-    finish(current, `Đã kiểm tra các bản sửa từ cùng một SVG Baidu. Sai lệch ${percent.format(current.baiduDraftScore)} → ${percent.format(current.best.score.global)}. Chưa phân tích bằng ChatGPT.`, true);
+    finish(current, `Đã kiểm tra các bản sửa từ cùng một SVG Baidu. Sai lệch ${percent.format(current.baiduDraftScore)} → ${percent.format(current.best.score.global)}.`, true);
     return;
   }
   const grid = current.best.svg.includes('id="luoi-svg"') ? ' Bản được chọn dựng theo lưới.' : '';

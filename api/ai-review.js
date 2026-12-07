@@ -5,8 +5,9 @@ const imagePattern = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 const kinds = ['chu', 'duong-net', 'can-xem'];
 const coordinates = { type: 'integer', description: 'Tọa độ trên trục chuẩn hóa 0 đến 1000.' };
 const schema = {
-  type: 'object', additionalProperties: false, required: ['summary', 'regions'],
+  type: 'object', additionalProperties: false, required: ['verdict', 'summary', 'regions'],
   properties: {
+    verdict: { type: 'string', enum: ['pass', 'fail', 'uncertain'] },
     summary: { type: 'string' },
     regions: {
       type: 'array',
@@ -26,7 +27,9 @@ const schema = {
 
 const instructions = [
   'Bạn kiểm tra tem và hình minh họa vector. Ảnh thứ nhất là ảnh gốc và ảnh thứ hai là bản SVG đã render.',
-  'Viết bằng tiếng Việt. Chỉ nêu sai khác thấy được. Đánh giá đường viền liền mạch và nội dung chữ.',
+  'Viết bằng tiếng Việt. Đọc chữ rõ ở ảnh gốc, đối chiếu từng dòng với ảnh render và chỉ báo sai khác thấy được.',
+  'So cả hình và nét chính, khuôn mặt, dấu hiệu nhận biết như huy hiệu hay logo, viền ngoài, màu và bóng. Thiếu chữ, sai chữ hoặc biến dạng chi tiết nhận biết là fail dù bố cục khớp.',
+  'verdict: pass chỉ khi các chi tiết quan trọng đều còn và không có vùng cần sửa. fail khi thấy lỗi ảnh hưởng nội dung. uncertain khi ảnh quá mờ hoặc chưa đủ bằng chứng để kết luận.',
   'Trả tối đa 5 vùng quan trọng. Ghi rõ đó là gì, ví dụ bàn tay trái của nhân vật hoặc dòng mệnh giá.',
   'Tọa độ vùng theo ảnh gốc, góc trái trên (0,0), góc phải dưới (1000,1000). Chọn hộp gọn quanh phần sai.',
   '"chu" là vùng mất nét chữ hoặc sai chữ. expectedText chỉ chứa chữ đọc chắc chắn từ ảnh gốc, hoặc chuỗi rỗng.',
@@ -45,7 +48,8 @@ function validImage(value) {
 }
 
 function normalizeReview(value) {
-  if (!value || typeof value.summary !== 'string' || !Array.isArray(value.regions)) return null;
+  if (!value || !['pass', 'fail', 'uncertain'].includes(value.verdict)
+    || typeof value.summary !== 'string' || !Array.isArray(value.regions)) return null;
   const regions = value.regions.slice(0, 5).filter(region => {
     if (!region || !kinds.includes(region.kind) || typeof region.issue !== 'string'
       || typeof region.expectedText !== 'string') return false;
@@ -55,7 +59,8 @@ function normalizeReview(value) {
   }).map(({ kind, issue, expectedText, left, top, right, bottom }) => ({
     kind, issue: issue.slice(0, 450), expectedText: expectedText.slice(0, 160), left, top, right, bottom,
   }));
-  return { summary: value.summary.slice(0, 1250), regions };
+  const verdict = value.verdict === 'pass' && value.regions.length ? 'uncertain' : value.verdict;
+  return { verdict, summary: value.summary.slice(0, 1250), regions };
 }
 
 module.exports = async function handler(req, res) {

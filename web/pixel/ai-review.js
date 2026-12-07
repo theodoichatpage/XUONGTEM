@@ -2,7 +2,7 @@ import { restoreTextPaths } from './ocr.js';
 
 export async function reviewAvailable() {
   try {
-    const response = await fetch('/api/ai-review', { cache: 'no-store' });
+    const response = await fetch('/api/ai-review', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
     return response.ok && (await response.json()).available === true;
   } catch {
     return false;
@@ -11,11 +11,19 @@ export async function reviewAvailable() {
 
 function previewPng(image, width, height) {
   const canvas = document.createElement('canvas');
-  const scale = Math.min(1, 1024 / Math.max(width, height));
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/png');
+  let scale = Math.min(1, 1024 / Math.max(width, height));
+  let data;
+  do {
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const ctx = canvas.getContext('2d', { alpha: false });
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    data = canvas.toDataURL('image/png');
+    scale *= 0.85;
+  } while (data.length > 1_800_000 && scale * Math.max(width, height) > 400);
+  return data;
 }
 
 export async function requestReview(original, vector, width, height, token, signal) {
@@ -29,7 +37,11 @@ export async function requestReview(original, vector, width, height, token, sign
   });
   if (response.status === 413) throw new Error('Hai ảnh vượt giới hạn dung lượng đánh giá.');
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? 'Không thể đánh giá bản SVG này.');
+  if (!response.ok) {
+    const error = new Error(result.error ?? 'Không thể đánh giá bản SVG này.');
+    error.status = response.status;
+    throw error;
+  }
   return result;
 }
 

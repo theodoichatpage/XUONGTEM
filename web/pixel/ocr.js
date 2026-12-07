@@ -178,7 +178,7 @@ export async function checkText(inputUrl, outputUrl, width, height, active, repa
     }
     let checked = await checkLines(worker, original, output, references, active);
     const failed = checked.filter(row => !row.pixelsMatch);
-    if (active() && failed.length) {
+    if (repair && active() && failed.length) {
       const revisedUrl = await repair(failed.map(row => row.bounds));
       if (revisedUrl && active()) {
         checked = await checkLines(worker, original,
