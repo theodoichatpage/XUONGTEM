@@ -79,7 +79,7 @@ async function runSandbox(Sandbox, request, response, snapshotId) {
       persistent: false, resources: { vcpus: 2 }, networkPolicy: 'deny-all', timeout: 300_000 });
     try {
       await sandbox.writeFiles([{ path: 'upload', content: image.bytes }]);
-      await sandbox.runCommand({ cmd: '.venv/bin/python', args: ['job.py'], detached: true, timeoutMs: 260_000 });
+      await sandbox.runCommand({ cmd: './.venv/bin/python', args: ['job.py'], detached: true, timeoutMs: 260_000 });
       return response.status(202).json({ id: sandbox.name });
     } catch (error) {
       await sandbox.stop().catch(() => {});
@@ -140,6 +140,7 @@ module.exports = async function supersvg(request, response) {
   }
   try {
     const setup = request.query.setup;
+    if (setup && process.env.VERCEL_ENV === 'production') return fail(response, 404, 'Không tìm thấy đường dẫn.');
     if ((setup === 'status' && request.method === 'GET')
       || (['prepare', 'snapshot'].includes(setup) && request.method === 'POST')) {
       const { Sandbox } = await import('@vercel/sandbox');
