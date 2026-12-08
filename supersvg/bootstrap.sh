@@ -19,7 +19,7 @@ if ! command -v uv >/dev/null; then
   UV_INSTALL_DIR="$PWD/bin" sh uv-installer.sh
   export PATH="$PWD/bin:$PATH"
 fi
-uv venv --python 3.12 .venv
+uv venv --clear --managed-python --python 3.12 .venv
 uv pip install --python .venv/bin/python --no-cache torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
 uv pip install --python .venv/bin/python --no-cache 'cmake<4' pybind11==2.13.6 timm==0.9.16 lpips cssutils matplotlib svgpathtools opencv-python-headless scikit-image
 printf 'building\n' > setup-state
@@ -32,8 +32,14 @@ sed -i -e 's/add_subdirectory(pybind11)/find_package(pybind11 CONFIG REQUIRED)/'
   -e 's@include_directories(pybind11/include)@include_directories(${pybind11_INCLUDE_DIRS})@' \
   -e '/^find_package(PythonLibs REQUIRED)$/d' -e 's/${PYTHON_INCLUDE_DIRS}/${Python_INCLUDE_DIRS}/' engine/diffvg/CMakeLists.txt
 pybind_dir="$(.venv/bin/python -m pybind11 --cmakedir)"
+python_root="$(.venv/bin/python -c 'import sys; print(sys.base_prefix)')"
+python_headers="$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("include"))')"
+python_library="$(.venv/bin/python -c 'import sysconfig; from pathlib import Path; print(Path(sysconfig.get_config_var("LIBDIR")) / sysconfig.get_config_var("LDLIBRARY"))')"
+test -f "$python_headers/Python.h"
+test -f "$python_library"
 .venv/bin/cmake -S engine/diffvg -B renderer -DDIFFVG_CUDA=OFF -DCMAKE_BUILD_TYPE=Release \
-  -Dpybind11_DIR="$pybind_dir" -DPython_EXECUTABLE="$PWD/.venv/bin/python"
+  -Dpybind11_DIR="$pybind_dir" -DPython_EXECUTABLE="$PWD/.venv/bin/python" \
+  -DPython_ROOT_DIR="$python_root" -DPython_INCLUDE_DIR="$python_headers" -DPython_LIBRARY="$python_library"
 .venv/bin/cmake --build renderer --parallel 2
 printf 'weights\n' > setup-state
 mkdir -p engine/weights

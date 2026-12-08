@@ -67,7 +67,7 @@ async function setupSandbox(Sandbox, action, response) {
   if (phase === 'failed') {
     const id = await readState(sandbox, 'setup-command');
     const command = id ? await sandbox.getCommand(id) : null;
-    const log = command ? ((await command.stderr()) + '\n' + (await command.stdout())).slice(-1800) : '';
+    const log = command ? ((await command.stdout()) + '\n' + (await command.stderr())).slice(-3000) : '';
     // Only the signed-in project operator can see installation diagnostics.
     return response.status(200).json({ phase, log });
   }
