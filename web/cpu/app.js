@@ -21,18 +21,24 @@ const progress = {
 const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 let inputUrl;
 let outputUrl;
-let accessKey;
+const sessionKey = 'xuongtem-cpu-access';
+let accessKey = sessionStorage.getItem(sessionKey) || '';
 let reviewGeneration = 0;
 let controller;
 
 async function request(path, options) {
   const send = () => fetch(path, {
-    ...options, headers: { ...options?.headers, ...(accessKey && { Authorization: 'Bearer ' + accessKey }) },
+    ...options, signal: AbortSignal.timeout(60_000),
+    headers: { ...options?.headers, ...(accessKey && { Authorization: 'Bearer ' + accessKey }) },
   });
   let response = await send();
   if (response.status === 401) {
-    accessKey = window.prompt('Nhập khóa truy cập Xưởng Tem để chạy SuperSVG.');
-    if (accessKey) response = await send();
+    sessionStorage.removeItem(sessionKey);
+    accessKey = window.prompt('Nhập khóa truy cập Xưởng Tem để chạy SuperSVG.')?.trim();
+    if (accessKey) {
+      response = await send();
+      if (response.status !== 401) sessionStorage.setItem(sessionKey, accessKey);
+    }
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Không kết nối được máy dựng SVG.');
@@ -72,8 +78,9 @@ generate.addEventListener('click', async () => {
       headers: { 'Content-Type': file.type },
       body: file,
     });
-    while (true) {
-      await delay(1000);
+    const deadline = Date.now() + 310_000;
+    while (Date.now() < deadline) {
+      await delay(2000);
       const { phase, svg } = await request('/api/supersvg?job=' + encodeURIComponent(id));
       if (phase === 'ready') {
         outputUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
@@ -82,11 +89,12 @@ generate.addEventListener('click', async () => {
         output.hidden = false;
         status.textContent = 'Đã tạo bản SVG.';
         await auditResult();
-        break;
+        return;
       }
       if (!progress[phase]) throw new Error('SuperSVG dừng trước khi xuất SVG.');
       status.textContent = progress[phase];
     }
+    throw new Error('Lượt dựng SVG đã hết thời gian xử lý.');
   } catch (error) {
     status.textContent = error.message;
   } finally {
