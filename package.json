@@ -5,9 +5,9 @@
     "build": "node scripts/build-ocr.cjs && node scripts/build-extension.cjs"
   },
   "dependencies": {
-    "tesseract.js": "7.0.0",
-    "tesseract.js-core": "7.0.0",
     "@tesseract.js-data/vie": "1.0.0",
-    "@vercel/sandbox": "5.2.0"
+    "@vercel/sandbox": "3.0.0",
+    "tesseract.js": "7.0.0",
+    "tesseract.js-core": "7.0.0"
   }
 }
