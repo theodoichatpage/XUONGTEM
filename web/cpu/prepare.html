@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thiết lập SuperSVG CPU</title>
+<link rel="stylesheet" href="/cpu/style.css">
+<script type="module" src="/cpu/prepare.js"></script>
+<body>
+<main>
+  <h1>Thiết lập SuperSVG CPU</h1>
+  <label>Mã truy cập <input type="password" id="key" autocomplete="off"></label>
+  <div>
+    <button type="button" data-action="prepare">Cài SuperSVG</button>
+    <button type="button" data-action="status">Xem tiến độ</button>
+    <button type="button" data-action="snapshot">Lưu môi trường CPU</button>
+  </div>
+  <pre id="status" role="status"></pre>
+</main>
+</body>
+</html>
