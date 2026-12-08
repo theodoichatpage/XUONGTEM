@@ -8,6 +8,8 @@ const original = document.querySelector('#original');
 const output = document.querySelector('#output');
 const download = document.querySelector('#download');
 const status = document.querySelector('#status');
+const cpuAccess = document.querySelector('#cpu-access');
+const cpuKey = document.querySelector('#cpu-key');
 const reviewStatus = document.querySelector('#review-status');
 const findings = document.querySelector('#review-findings');
 const aiAccess = document.querySelector('#ai-access');
@@ -22,26 +24,36 @@ const delay = milliseconds => new Promise(resolve => setTimeout(resolve, millise
 let inputUrl;
 let outputUrl;
 const sessionKey = 'xuongtem-cpu-access';
-let accessKey = sessionStorage.getItem(sessionKey) || '';
+let accessKey = '';
+try {
+  accessKey = sessionStorage.getItem(sessionKey) || '';
+} catch {
+  // The current page can still authenticate when session storage is blocked.
+}
 let reviewGeneration = 0;
 let controller;
 
 async function request(path, options) {
-  const send = () => fetch(path, {
+  const response = await fetch(path, {
     ...options, signal: AbortSignal.timeout(60_000),
     headers: { ...options?.headers, ...(accessKey && { Authorization: 'Bearer ' + accessKey }) },
   });
-  let response = await send();
   if (response.status === 401) {
-    sessionStorage.removeItem(sessionKey);
-    accessKey = window.prompt('Nhập khóa truy cập Xưởng Tem để chạy SuperSVG.')?.trim();
-    if (accessKey) {
-      response = await send();
-      if (response.status !== 401) sessionStorage.setItem(sessionKey, accessKey);
-    }
+    accessKey = cpuKey.value = '';
+    try { sessionStorage.removeItem(sessionKey); } catch {}
+    cpuAccess.hidden = false;
+    cpuKey.focus();
+    throw new Error('Nhập mã truy cập Xưởng Tem rồi chọn Tạo SVG.');
   }
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Không kết nối được máy dựng SVG.');
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) {
+    throw new Error(data?.error || 'Máy dựng SVG chưa phản hồi (HTTP ' + response.status + ').');
+  }
+  if (accessKey && !cpuAccess.hidden) {
+    try { sessionStorage.setItem(sessionKey, accessKey); } catch {}
+    cpuAccess.hidden = true;
+    cpuKey.value = '';
+  }
   return data;
 }
 
@@ -69,6 +81,7 @@ fileInput.addEventListener('change', () => {
 generate.addEventListener('click', async () => {
   const file = fileInput.files[0];
   if (!file || generate.disabled) return;
+  accessKey = cpuKey.value.trim() || accessKey;
   generate.disabled = fileInput.disabled = true;
   clearResult();
   status.textContent = progress.loading;
