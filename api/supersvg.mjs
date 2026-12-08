@@ -1,6 +1,7 @@
-const { timingSafeEqual, randomUUID } = require('node:crypto');
-const { readFile } = require('node:fs/promises');
-const { join } = require('node:path');
+import { timingSafeEqual, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Sandbox } from '@vercel/sandbox';
 
 const setupName = 'xuongtem-supersvg-model-v1';
 const allowedMedia = ['image/png', 'image/jpeg', 'image/webp'];
@@ -126,7 +127,7 @@ async function runRemote(request, response, workerUrl, workerToken) {
   return response.status(result.status).json(await result.json());
 }
 
-module.exports = async function supersvg(request, response) {
+export default async function supersvg(request, response) {
   response.setHeader('Cache-Control', 'no-store');
   const { SUPERSVG_WORKER_URL: workerUrl, SUPERSVG_WORKER_TOKEN: workerToken,
     SUPERSVG_ACCESS_KEY: accessKey, SUPERSVG_SNAPSHOT_ID: snapshotId } = process.env;
@@ -143,12 +144,10 @@ module.exports = async function supersvg(request, response) {
     if (setup && process.env.VERCEL_ENV === 'production') return fail(response, 404, 'Không tìm thấy đường dẫn.');
     if ((setup === 'status' && request.method === 'GET')
       || (['prepare', 'snapshot'].includes(setup) && request.method === 'POST')) {
-      const { Sandbox } = await import('@vercel/sandbox');
       return await setupSandbox(Sandbox, setup, response);
     }
     if (workerUrl && workerToken) return await runRemote(request, response, workerUrl, workerToken);
     if (snapshotId) {
-      const { Sandbox } = await import('@vercel/sandbox');
       return await runSandbox(Sandbox, request, response, snapshotId);
     }
     return fail(response, 503, 'Máy SuperSVG CPU chưa cài xong.');
@@ -158,4 +157,4 @@ module.exports = async function supersvg(request, response) {
   }
 };
 
-module.exports.config = { api: { bodyParser: false } };
+export const config = { api: { bodyParser: false } };

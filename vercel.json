@@ -5,7 +5,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "web",
   "functions": {
-    "api/supersvg.js": { "includeFiles": "supersvg/{bootstrap.sh,job.py,run.py}", "maxDuration": 120 }
+    "api/supersvg.mjs": { "includeFiles": "supersvg/{bootstrap.sh,job.py,run.py}", "maxDuration": 120 }
   },
   "headers": [
     {
