@@ -39,9 +39,11 @@ async function readState(sandbox, path) {
 
 async function setupSandbox(Sandbox, action, response) {
   if (action === 'prepare') {
-    const sandbox = await Sandbox.create({ name: setupName, persistent: false, resources: { vcpus: 2 },
+    const sandbox = await Sandbox.getOrCreate({ name: setupName, persistent: false, resources: { vcpus: 2 },
       architecture: 'amd64', timeout: 900_000 });
     try {
+      const previous = await readState(sandbox, 'setup-state');
+      if (previous && previous !== 'failed') return response.status(200).json({ phase: previous });
       const files = await Promise.all(['bootstrap.sh', 'job.py', 'run.py'].map(async path => ({
         path, content: await readFile(join(process.cwd(), 'supersvg', path)),
       })));

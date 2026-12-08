@@ -3,8 +3,17 @@ set -euo pipefail
 cd "$(dirname "$0")"
 trap 'printf "failed\n" > setup-state' ERR
 printf 'installing\n' > setup-state
-command -v g++ >/dev/null || sudo dnf -y install gcc-c++ make
-command -v make >/dev/null || sudo dnf -y install make
+if ! command -v g++ >/dev/null || ! command -v make >/dev/null; then
+  if command -v apt-get >/dev/null; then
+    sudo apt-get update
+    sudo apt-get -y install g++ make
+  elif command -v dnf >/dev/null; then
+    sudo dnf -y install gcc-c++ make
+  else
+    printf 'No C++ compiler or supported package manager was found.\n' >&2
+    exit 1
+  fi
+fi
 if ! command -v uv >/dev/null; then
   curl -fsSL https://astral.sh/uv/install.sh -o uv-installer.sh
   UV_INSTALL_DIR="$PWD/bin" sh uv-installer.sh
